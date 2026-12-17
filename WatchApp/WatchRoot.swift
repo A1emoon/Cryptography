@@ -72,7 +72,8 @@ struct WatchRootView: View {
 }
 private enum WatchTask: Identifiable {
     case course(CourseTask), cipolla, rabin
-    static let all: [Self] = CourseTask.allCases.map(Self.course) + [.cipolla, .rabin]
+    static let exam: [Self] = CourseTask.exam.map(Self.course)
+    static let archive: [Self] = CourseTask.archived.map(Self.course) + [.cipolla, .rabin]
     var id: String {
         switch self {
         case .course(let task): task == .modularDivision ? "modular_division" : task.id
@@ -98,15 +99,15 @@ private struct WatchHomeView: View {
     var body: some View {
         ScrollViewReader { proxy in
         List {
-            ForEach(Array(WatchTask.all.prefix(3))) { task in link(task) }
+            ForEach(WatchTask.exam) { task in link(task) }
             Button { expanded.toggle() } label: {
                 HStack {
-                    Text("Другие задачи · 6").font(.callout)
+                    Text("Архив задач").font(.callout)
                     Spacer(minLength: 3)
                     Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2)
                 }
             }.id("watchOtherTasks").accessibilityIdentifier("watchOtherTasks").accessibilityValue(expanded ? "Развернуто" : "Свернуто")
-            ForEach(expanded ? Array(WatchTask.all.dropFirst(3)) : []) { task in link(task) }
+            ForEach(expanded ? WatchTask.archive : []) { task in link(task) }
         }.listStyle(.plain).navigationTitle("Задачи")
             .onChange(of: expanded) { _, _ in
                 Task { @MainActor in

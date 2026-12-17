@@ -106,38 +106,23 @@ struct ReferenceFormulaView: View {
         }
     }
     var body: some View {
-        if let reason { StudyLine(id: identifier, atoms: atoms, reason: reason) }
-        else { StudentFormulaView(atoms: atoms) }
+        if let reason { StudyLine(id: identifier, atoms: atoms, reason: reason, singleRow:true) }
+        else {
+            ScrollView(.horizontal) { DefinitionFormula(atoms:formula,wraps:false).padding(.vertical,3) }
+                .scrollIndicators(.visible).frame(maxWidth:.infinity,alignment:.leading)
+        }
     }
 }
 
-/// Plain mathematical writing for the theorem page: native wrapping, no controls or links.
+/// A complete mathematical line stays intact; long lines scroll on either device.
 struct ReferencePaperFormulaView: View {
     let formula: [ReferenceAtom]
-    private func spaced(_ source: String) -> String {
-        var result = "", depth = 0
-        for c in source {
-            if "({[".contains(c) { depth += 1 }
-            if ")}]".contains(c) { depth = max(0, depth - 1) }
-            if depth == 0 && "=≡⇒⇔≤≥→".contains(c) {
-                if result.last?.isWhitespace == false { result.append(" ") }
-                result.append(c); result.append(" ")
-            } else {
-                result.append(c)
-                if depth == 0 && ";,".contains(c) { result.append(" ") }
-            }
-        }
-        return result
-    }
+    var identifier = "referencePaperFormula"
     var body: some View {
-        if formula.count == 1, let atom = formula.first, atom.kind == "text" {
-            let text = spaced(ReferenceMathTypesetting.expandedScripts(atom.a))
-            Text(ReferenceMathTypesetting.format(AttributedString(text), text: text))
-                .font(AppStyle.math).monospacedDigit()
-                .lineSpacing(7).fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, 3).courseMathRow()
-        } else {
-            ReferenceFormulaView(formula: formula)
-        }
+        ScrollView(.horizontal) {
+            DefinitionFormula(atoms:formula,wraps:false,identifier:identifier)
+                .padding(.vertical,4)
+        }.scrollIndicators(.visible).frame(maxWidth:.infinity,alignment:.leading)
+            .accessibilityIdentifier(identifier+"_scroll")
     }
 }

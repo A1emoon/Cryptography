@@ -2,6 +2,7 @@ import SwiftUI
 
 @MainActor
 final class CipollaModel: ObservableObject {
+    var hasSubmittedCondition = false
     @Published var a = "29" { didSet { if a != oldValue { invalidate() } } }
     @Published var p = "109" { didSet { if p != oldValue { invalidate() } } }
     @Published var delta = "" { didSet { if delta != oldValue { invalidate() } } }

@@ -704,6 +704,7 @@
 				<string>811E04A2019DCA7D80C54746</string>
 				<string>E3C1F0F47DD8F2A311342C86</string>
 				<string>DCCDA66099732299EC205CCF</string>
+				<string>E3DB8BC027E61861E2C65C3E</string>
 			</array>
 			<key>isa</key>
 			<string>PBXGroup</string>
@@ -851,6 +852,7 @@
 				<string>DDF1ED28E5A45F4F8F5EBD60</string>
 				<string>E5A501D36D9D4EE6A31AFD8F</string>
 				<string>3A6FF22A876253F2BAE31682</string>
+				<string>2B9B7903AEABCB01D7A76633</string>
 			</array>
 			<key>isa</key>
 			<string>PBXSourcesBuildPhase</string>
@@ -2357,6 +2359,7 @@
 				<string>09166AEE644CA05A9DA52138</string>
 				<string>87714FDDD5F004430414ACE3</string>
 				<string>76A2F7F587B608D658805D53</string>
+				<string>2DBD5D56E77A0AD1F74AE7FD</string>
 			</array>
 			<key>isa</key>
 			<string>PBXSourcesBuildPhase</string>
@@ -3988,6 +3991,31 @@
 			<string>F8011F7CC7E916C4A368448F</string>
 			<key>isa</key>
 			<string>PBXBuildFile</string>
+		</dict>
+		<key>E3DB8BC027E61861E2C65C3E</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Sources/NumberTheoryCore/Algorithms/ExamAlgorithms.swift</string>
+			<key>sourceTree</key>
+			<string>SOURCE_ROOT</string>
+		</dict>
+		<key>2DBD5D56E77A0AD1F74AE7FD</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>E3DB8BC027E61861E2C65C3E</string>
+		</dict>
+		<key>2B9B7903AEABCB01D7A76633</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>E3DB8BC027E61861E2C65C3E</string>
 		</dict>
 	</dict>
 	<key>rootObject</key>

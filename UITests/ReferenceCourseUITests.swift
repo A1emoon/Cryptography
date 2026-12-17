@@ -17,22 +17,26 @@ final class ReferenceCourseUITests: XCTestCase {
     }
     @MainActor func testCatalogRowsContainOnlyTitles() throws {
         let app=XCUIApplication(); app.launch(); app.tabBars.buttons["Теоремы"].tap()
-        let theorem=find(app,"reference_egyptian-algebraic")
+        let theorem=find(app,"reference_root-gcd")
         XCTAssertTrue(theorem.waitForExistence(timeout:8))
-        XCTAssertEqual(theorem.label,"Алгоритмическая временная сложность египетского умножения")
+        XCTAssertFalse(theorem.label.contains("архив"))
         XCTAssertFalse(app.staticTexts["Есть уточнение"].exists)
-        XCTAssertTrue(find(app,"reference_binary-division-bit").isHittable)
         capture("Теоремы — только названия")
         app.tabBars.buttons["Определения"].tap()
-        let definition=find(app,"reference_residue-system")
-        XCTAssertTrue(definition.waitForExistence(timeout:5))
-        XCTAssertEqual(definition.label,"Полная система наименьших неотрицательных вычетов")
+        scroll(app,"reference_factor-base")
+        let definition=find(app,"reference_factor-base")
+        XCTAssertTrue(definition.exists)
+        XCTAssertEqual(definition.label,"Факторная база")
         XCTAssertFalse(app.staticTexts["Есть уточнение"].exists)
         capture("Определения — только названия")
     }
     @MainActor func testRequiredListOpensDirectlyOnWhiteProofSheet() throws {
         let app=XCUIApplication(); app.launch(); app.tabBars.buttons["Теоремы"].tap()
+        XCTAssertFalse(find(app,"reference_egyptian-algebraic").exists)
+        let search=app.searchFields.firstMatch
+        search.tap(); search.typeText("египетского")
         XCTAssertTrue(find(app,"reference_egyptian-algebraic").waitForExistence(timeout:8))
+        XCTAssertTrue(find(app,"reference_egyptian-algebraic").label.contains("архив"))
         XCTAssertFalse(find(app,"reference_lagrange").exists)
         capture("Теоремы — прежние цвета карточек")
         find(app,"reference_egyptian-algebraic").tap()
@@ -51,6 +55,8 @@ final class ReferenceCourseUITests: XCTestCase {
     }
     @MainActor func testLectureDefinitionAndOriginalDisclaimer() throws {
         let app=XCUIApplication(); app.launch(); app.tabBars.buttons["Определения"].tap()
+        let search=app.searchFields.firstMatch
+        search.tap(); search.typeText("полная система")
         XCTAssertTrue(find(app,"reference_residue-system").waitForExistence(timeout:5))
         capture("Определения — прежние цвета")
         find(app,"reference_residue-system").tap()

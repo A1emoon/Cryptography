@@ -8,8 +8,53 @@ final class NumberTheoryUITests:XCTestCase {
  @MainActor private func close(_ app:XCUIApplication){app.buttons["closeStudentDetail"].firstMatch.tap()}
  @MainActor private func replace(_ app:XCUIApplication,_ id:String,_ value:String){let clear="clear_"+id.replacingOccurrences(of:"input_",with:"");scroll(app,clear);find(app,clear).tap();if !value.isEmpty{find(app,id).typeText(value);XCTAssertEqual(find(app,id).value as? String,value)};if app.buttons["Готово"].exists{app.buttons["Готово"].firstMatch.tap()}}
 
- @MainActor private func open(_ app:XCUIApplication,_ id:String){app.launch();scroll(app,"task_"+id);find(app,"task_"+id).tap();XCTAssertTrue(find(app,"studentSolution").waitForExistence(timeout:15))}
+ @MainActor private func open(_ app:XCUIApplication,_ id:String){app.launch();if !["dixon","adleman","triplePoint","eulerJacobi"].contains(id){scroll(app,"Архив задач");find(app,"Архив задач").tap()};scroll(app,"task_"+id);find(app,"task_"+id).tap();XCTAssertTrue(find(app,"studentSolution").waitForExistence(timeout:15))}
  @MainActor private func solve(_ app:XCUIApplication){scroll(app,"courseSolve");find(app,"courseSolve").tap();XCTAssertTrue(find(app,"studentSolution").waitForExistence(timeout:15))}
+ @MainActor func testExamHomeAndBlankFirstCondition() throws {
+  let app = XCUIApplication()
+  app.launch()
+  XCTAssertTrue(find(app,"task_dixon").exists)
+  XCTAssertTrue(find(app,"task_adleman").exists)
+  XCTAssertFalse(find(app,"task_inverse").exists)
+  find(app,"task_dixon").tap()
+  XCTAssertTrue(find(app,"answer_dixon").waitForExistence(timeout:12))
+  XCTAssertEqual(find(app,"answer_dixon").label,"5083 = 13 · 17 · 23")
+  find(app,"courseInput").tap()
+  XCTAssertTrue(find(app,"input_m").waitForExistence(timeout:8))
+  XCTAssertTrue([nil,""].contains(find(app,"input_m").value as? String))
+  find(app,"courseExamples").tap()
+  app.buttons["Основной пример"].tap()
+  XCTAssertEqual(find(app,"input_m").value as? String,"5083")
+ }
+ @MainActor func testAdlemanShowsSystemOfCongruences() {
+  let app = XCUIApplication()
+  open(app,"adleman")
+  XCTAssertTrue(find(app,"examSystem").waitForExistence(timeout:8))
+  for row in 0..<2 {
+   XCTAssertEqual(find(app,"examSystem_row_\(row)_part_1").label,"Сравнимо по модулю 58")
+  }
+  XCTAssertEqual(find(app,"examSystem_row_0_part_2").label,"0")
+  XCTAssertEqual(find(app,"examSystem_row_1_part_2").label,"2")
+  let matrices = app.descendants(matching:.any).matching(NSPredicate(format:"identifier MATCHES %@", "examMatrix_[0-9]+_state_[04]"))
+  XCTAssertEqual(matrices.count,2)
+  XCTAssertEqual(matrices.element(boundBy:0).label,"34, −3, 0; 2, 1, 2")
+  XCTAssertEqual(matrices.element(boundBy:1).label,"40, 0, 6; 0, −20, −34")
+  XCTAssertEqual(find(app,"examReducedSystem_row_0_part_2").label,"6")
+  XCTAssertEqual(find(app,"answer_adleman").label,"x ≡ 31 (mod 58)")
+  scroll(app,"examSystem")
+  capture("Адлеман — система сравнений")
+ }
+ @MainActor func testExamTriplingShowsSlopeFractions() {
+  let app = XCUIApplication()
+  open(app,"triplePoint")
+  let fraction = find(app,"examLine_4_part_5")
+  XCTAssertTrue(fraction.waitForExistence(timeout:8))
+  XCTAssertEqual(fraction.label,"303, делённое на 2")
+  XCTAssertEqual(find(app,"examLine_4_part_6").label,"Сравнимо по модулю 11")
+  scroll(app,"examLine_4_scroll")
+  capture("КТ 2 — дробь в формуле углового коэффициента")
+  XCTAssertEqual(find(app,"answer_triplePoint").label,"3A = (4, 2)")
+ }
  @MainActor func testCompactOrderWithExpandableReasons()throws{
   let app=XCUIApplication();open(app,"order")
   XCTAssertFalse(find(app,"orderSplit").exists);XCTAssertFalse(find(app,"orderLCMGCD_0").exists)

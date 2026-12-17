@@ -9,22 +9,21 @@ struct HomeView: View {
                         .accessibilityAddTraits(.isHeader)
                     Text("Теоретико-числовые методы\nв криптографии")
                         .font(.subheadline).foregroundStyle(.secondary)
-                    Text("Выберите задачу").font(.title2.weight(.semibold)).padding(.top, 8)
-                    ForEach(CourseTask.allCases){task in
-                        NavigationLink{CourseTaskView(kind:task)}label:{TaskCard(title:task.title,subtitle:task.subtitle,formula:task.formula,example:task.example,icon:task.symbol)}.buttonStyle(.plain).accessibilityIdentifier("task_"+(task == .modularDivision ? "modular_division":task.id))
+                    Text("Контрольная работа 2").font(.title2.weight(.semibold)).padding(.top, 8)
+                    ForEach(CourseTask.exam){task in
+                        taskLink(task)
                     }
-                    NavigationLink {
-                        CipollaView()
-                    } label: {
-                        TaskCard(title: "Алгоритм Чиполлы", subtitle: "Квадратные корни по простому модулю",
-                                 formula: "x² ≡ a (mod p)", example: "x² ≡ 29 (mod 109) ⇒ x ≡ 47, 62", icon: "x.squareroot")
-                    }.buttonStyle(.plain).accessibilityIdentifier("task_cipolla")
-                    NavigationLink {
-                        RabinView()
-                    } label: {
-                        TaskCard(title: "Алгоритм Берлекэмпа–Рабина", subtitle: "Корни многочлена по простому модулю",
-                                 formula: "f(x) ≡ 0 (mod q)", example: "x³ + 3x² + 2x + 1 ≡ 0 (mod 7) → [1]₇", icon: "function")
-                    }.buttonStyle(.plain).accessibilityIdentifier("task_rabin")
+                    CourseDisclosureGroup("Архив задач") {
+                        ForEach(CourseTask.archived) { task in taskLink(task) }
+                        NavigationLink { CipollaView() } label: {
+                            TaskCard(title:"Алгоритм Чиполлы",subtitle:"Квадратные корни по простому модулю",
+                                     formula:"x² ≡ a (mod p)",example:"x² ≡ 29 (mod 109) ⇒ x ≡ 47, 62",icon:"x.squareroot")
+                        }.buttonStyle(.plain).accessibilityIdentifier("task_cipolla")
+                        NavigationLink { RabinView() } label: {
+                            TaskCard(title:"Алгоритм Берлекэмпа–Рабина",subtitle:"Корни многочлена по простому модулю",
+                                     formula:"f(x) ≡ 0 (mod q)",example:"x³ + 3x² + 2x + 1 ≡ 0 (mod 7) → [1]₇",icon:"function")
+                        }.buttonStyle(.plain).accessibilityIdentifier("task_rabin")
+                    }
                 }
                 .padding(22)
             }
@@ -34,6 +33,11 @@ struct HomeView: View {
             .toolbarBackground(AppStyle.background, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
         }
+    }
+    private func taskLink(_ task: CourseTask) -> some View {
+        NavigationLink { CourseTaskView(kind:task) } label: {
+            TaskCard(title:task.title,subtitle:task.subtitle,formula:task.formula,example:task.example,icon:task.symbol)
+        }.buttonStyle(.plain).accessibilityIdentifier("task_"+(task == .modularDivision ? "modular_division" : task.id))
     }
 }
 

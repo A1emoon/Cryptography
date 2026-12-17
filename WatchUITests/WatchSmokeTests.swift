@@ -24,6 +24,10 @@ final class WatchSmokeTests: XCTestCase {
         XCTFail("Row is outside the list viewport: "+id)
     }
     @MainActor private func tapRow(_ app: XCUIApplication, _ id: String) {
+        let archived = ["inverse","order","tonelli","doubling","division","modular_division","polynomial","cipolla","rabin"]
+        if archived.contains(where: {"task_"+$0 == id}),
+           find(app,"watchOtherTasks").exists,
+           find(app,"watchOtherTasks").value as? String == "Свернуто" { otherTasks(app) }
         reach(app,id)
         guard let rect = visibleRow(app,find(app,id)) else { return }
         // Watch automation may report a hit point behind the bottom toolbar for a clipped row.
@@ -40,6 +44,51 @@ final class WatchSmokeTests: XCTestCase {
     @MainActor private func otherTasks(_ app: XCUIApplication) {
         tapRow(app,"watchOtherTasks")
         XCTAssertEqual(find(app,"watchOtherTasks").value as? String,"Развернуто")
+    }
+    @MainActor func testExamHomeAndArchivedTasks() {
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(find(app,"task_dixon").waitForExistence(timeout:10))
+        XCTAssertFalse(find(app,"task_inverse").exists)
+        tapRow(app,"task_dixon")
+        XCTAssertTrue(find(app,"answer_dixon").waitForExistence(timeout:12))
+        XCTAssertEqual(find(app,"answer_dixon").label,"5083 = 13 · 17 · 23")
+        pageAction(app,"courseInput","Изменить условие")
+        XCTAssertTrue(find(app,"input_m").waitForExistence(timeout:8))
+        XCTAssertEqual(find(app,"input_m").value as? String,"Пусто")
+        app.terminate()
+        app.launch()
+        otherTasks(app)
+        XCTAssertTrue(find(app,"task_inverse").exists)
+    }
+    @MainActor func testAdlemanShowsSystemOfCongruences() {
+        let app = XCUIApplication()
+        app.launch()
+        tapRow(app,"task_adleman")
+        XCTAssertTrue(find(app,"examSystem").waitForExistence(timeout:12))
+        for row in 0..<2 {
+            XCTAssertEqual(find(app,"examSystem_row_\(row)_part_1").label,"Сравнимо по модулю 58")
+        }
+        XCTAssertEqual(find(app,"examSystem_row_0_part_2").label,"0")
+        XCTAssertEqual(find(app,"examSystem_row_1_part_2").label,"2")
+        let matrices = app.descendants(matching:.any).matching(NSPredicate(format:"identifier MATCHES %@", "examMatrix_[0-9]+_state_[04]"))
+        XCTAssertEqual(matrices.count,2)
+        XCTAssertEqual(matrices.element(boundBy:0).label,"34, −3, 0; 2, 1, 2")
+        XCTAssertEqual(matrices.element(boundBy:1).label,"40, 0, 6; 0, −20, −34")
+        XCTAssertEqual(find(app,"examReducedSystem_row_0_part_2").label,"6")
+        XCTAssertEqual(find(app,"answer_adleman").label,"x ≡ 31 (mod 58)")
+    }
+    @MainActor func testExamTriplingShowsSlopeFractions() {
+        let app = XCUIApplication()
+        app.launch()
+        tapRow(app,"task_triplePoint")
+        let fraction = find(app,"examLine_4_part_5")
+        XCTAssertTrue(fraction.waitForExistence(timeout:12))
+        XCTAssertEqual(fraction.label,"303, делённое на 2")
+        XCTAssertEqual(find(app,"examLine_4_part_6").label,"Сравнимо по модулю 11")
+        reach(app,"examLine_4_scroll")
+        capture("КТ 2 — дробь в формуле углового коэффициента на часах")
+        XCTAssertEqual(find(app,"answer_triplePoint").label,"3A = (4, 2)")
     }
     @MainActor func testCompactOrderWithExpandableReasons() {
         let app=XCUIApplication();app.launchArguments=["--watch-theme","dark"];app.launch()
@@ -75,6 +124,7 @@ final class WatchSmokeTests: XCTestCase {
         app.terminate();app.launchArguments=[];app.launch()
         XCTAssertEqual(app.buttons["watchTheme"].firstMatch.label,"Включить светлую тему")
         find(app,"watchTab_definitions").tap();capture("Часы — тёмный каталог определений")
+        tapRow(app,"referenceArchive")
         tapRow(app,"reference_order")
         XCTAssertTrue(find(app,"definitionPaper").waitForExistence(timeout:8));capture("Часы — тёмное определение")
         app.terminate();app.launchArguments=["--watch-theme","light"];app.launch()
@@ -100,10 +150,10 @@ final class WatchSmokeTests: XCTestCase {
     }
     @MainActor func testWatchLaunchesWithPrimaryTasks() {
         let app = XCUIApplication(); app.launch()
-        XCTAssertTrue(find(app,"task_inverse").waitForExistence(timeout:15))
+        XCTAssertTrue(find(app,"task_dixon").waitForExistence(timeout:15))
         XCTAssertFalse(find(app,"task_doubling").exists)
         capture("Часы — задачи и три раздела")
-        reach(app,"task_tonelli"); capture("Часы — первые три задачи")
+        reach(app,"task_eulerJacobi"); capture("Часы — задачи КР-2")
         otherTasks(app); reach(app,"task_cipolla"); reach(app,"task_rabin")
         XCTAssertTrue(find(app,"task_rabin").exists)
         capture("Часы — остальные задачи раскрыты")
@@ -113,8 +163,7 @@ final class WatchSmokeTests: XCTestCase {
         for (index, example) in examples.enumerated() {
             let (task, answer, expected) = example
             let app = XCUIApplication(); app.launch()
-            XCTAssertTrue(find(app,"task_inverse").waitForExistence(timeout:15))
-            if index >= 3 { otherTasks(app) }
+            XCTAssertTrue(find(app,"task_dixon").waitForExistence(timeout:15))
             tapRow(app,"task_"+task)
             XCTAssertTrue(find(app,"studentSolution").waitForExistence(timeout:20), task)
             if !find(app,answer).exists { reach(app,answer) }; XCTAssertTrue(find(app,answer).waitForExistence(timeout:15), task)
@@ -124,7 +173,7 @@ final class WatchSmokeTests: XCTestCase {
         }
     }
     @MainActor func testNumericKeypadChangesTheProblem() {
-        let app = XCUIApplication(); app.launch(); find(app,"task_inverse").tap()
+        let app = XCUIApplication(); app.launch(); tapRow(app,"task_inverse")
         XCTAssertTrue(find(app,"studentSolution").waitForExistence(timeout:15))
         pageAction(app,"courseInput","Изменить условие"); reach(app,"input_a"); find(app,"input_a").tap()
         XCTAssertTrue(find(app,"watchNumberDraft").waitForExistence(timeout:5))
@@ -182,20 +231,20 @@ final class WatchSmokeTests: XCTestCase {
                 capture("Часы — следующая выбранная страница")
             }
             find(app,"closeReferenceSource").tap()
-            XCTAssertTrue(find(app,"task_inverse").waitForExistence(timeout:8))
+            XCTAssertTrue(find(app,"task_dixon").waitForExistence(timeout:8))
             app.terminate()
         }
     }
     @MainActor func testThreeBottomSectionsAreIndependentButtons() {
         let app=XCUIApplication();app.launch()
-        XCTAssertTrue(find(app,"task_inverse").waitForExistence(timeout:15))
+        XCTAssertTrue(find(app,"task_dixon").waitForExistence(timeout:15))
         XCTAssertTrue(find(app,"watchTab_definitions").exists)
         find(app,"watchTab_definitions").tap()
-        XCTAssertTrue(find(app,"reference_residue-system").waitForExistence(timeout:8))
+        XCTAssertTrue(find(app,"reference_elliptic-curve").exists || find(app,"referenceArchive").waitForExistence(timeout:8))
         find(app,"watchTab_theorems").tap()
-        XCTAssertTrue(find(app,"reference_egyptian-algebraic").waitForExistence(timeout:8))
+        XCTAssertTrue(find(app,"reference_root-gcd").waitForExistence(timeout:8))
         find(app,"watchTab_tasks").tap()
-        XCTAssertTrue(find(app,"task_inverse").waitForExistence(timeout:8))
+        XCTAssertTrue(find(app,"task_dixon").waitForExistence(timeout:8))
         capture("Часы — три самостоятельные кнопки разделов")
     }
 
@@ -265,7 +314,7 @@ final class WatchSmokeTests: XCTestCase {
     @MainActor func testCipollaAndRabinAuxiliaryWindowsKeepTheirPresenter() {
         for (task,action,title) in [("cipolla","cipolla_legendre_work_0","Вычисление символа"),("rabin","rabin_gcd_work_1","Вспомогательное вычисление степени")] {
             let app=XCUIApplication();app.launch()
-            XCTAssertTrue(find(app,"task_inverse").waitForExistence(timeout:15))
+            XCTAssertTrue(find(app,"task_dixon").waitForExistence(timeout:15))
             otherTasks(app);tapRow(app,"task_"+task)
             XCTAssertTrue(find(app,"studentSolution").waitForExistence(timeout:15))
             tapMath(app,action)

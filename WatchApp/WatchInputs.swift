@@ -12,7 +12,7 @@ struct WatchValueField: View {
                 Text(value.isEmpty ? "Ввести" : value).font(.system(.body, design: .monospaced))
                     .lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
             }
-        }.accessibilityIdentifier("input_"+key)
+        }.accessibilityIdentifier("input_"+key).accessibilityValue(value.isEmpty ? "Пусто" : value)
             .sheet(isPresented: $edit) { WatchKeypad(title: title, value: $value) }
     }
 }
@@ -65,6 +65,16 @@ struct CourseInputView: View {
                 fields
                 Section {
                     Button("Пример из конспекта") { let domain = i.polynomials; i = kind.initial; i.polynomials = domain }
+                    if kind == .dixon {
+                        CourseDisclosureGroup("Примеры с пары") {
+                            ForEach(["7081","7493"],id:\.self) { m in
+                                Button(m) { i=CourseInputs(); i.m=m }
+                            }
+                            Button("35, заданные числа") { i=CourseInputs(); i.m="35"; i.factors="11"; i.u="9, 16" }
+                        }
+                    } else if kind == .adleman {
+                        Button("13ˣ ≡ 7 (mod 73)") { i=CourseInputs(); i.a="13"; i.b="7"; i.p="73" }
+                    }
                     if kind == .tonelli {
                         CourseDisclosureGroup(isExpanded: $showTonelliExamples) {
                             ForEach(TonelliLectureExample.all) { example in
@@ -73,6 +83,7 @@ struct CourseInputView: View {
                         } label: { Text("Примеры с пары") }
                         .id("tonelliExampleSection")
                     }
+                    if !CourseTask.exam.contains(kind) {
                     CourseDisclosureGroup("Параметры") {
                         if kind == .inverse && i.polynomials {
                             Picker("Метод", selection: $i.polyMethod) { ForEach(PolynomialInverseMethod.allCases, id: \.self) { Text($0.title).tag($0) } }
@@ -81,6 +92,7 @@ struct CourseInputView: View {
                         } else if kind == .order {
                             WatchValueField(title: "Разложение · необязательно", key: "factors", value: $i.factors)
                         }
+                    }
                     }
                     Button("Решить") { model.solve(i); dismiss() }.buttonStyle(.borderedProminent).accessibilityIdentifier("courseSolve")
                 }
@@ -92,10 +104,28 @@ struct CourseInputView: View {
             }
             }.navigationTitle("Условие")
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() }.accessibilityIdentifier("closeCourseInput") } }
-        }.onAppear { i = model.inputs }
+        }.onAppear { i = model.editableInputs }
     }
     @ViewBuilder private var fields: some View {
-        if kind == .inverse && i.polynomials {
+        if kind == .dixon {
+            WatchValueField(title: "m · Факторизуемое число",key:"m",value:$i.m)
+            WatchValueField(title: "B · Граница базы (необязательно)",key:"factors",value:$i.factors)
+            WatchValueField(title: "aᵢ · Исходные числа (необязательно)",key:"u",value:$i.u)
+        } else if kind == .adleman {
+            WatchValueField(title: "a · Первообразный корень",key:"a",value:$i.a)
+            WatchValueField(title: "b · Правая часть",key:"b",value:$i.b)
+            WatchValueField(title: "q · Простой модуль",key:"p",value:$i.p)
+            WatchValueField(title: "B · Граница базы (необязательно)",key:"factors",value:$i.factors)
+        } else if kind == .triplePoint {
+            WatchValueField(title: "a · Коэффициент при x",key:"a",value:$i.a)
+            WatchValueField(title: "b · Свободный член",key:"b",value:$i.b)
+            WatchValueField(title: "x · Координата точки A",key:"x",value:$i.x)
+            WatchValueField(title: "y · Координата точки A",key:"y",value:$i.y)
+            WatchValueField(title: "p · Простой модуль",key:"p",value:$i.p)
+        } else if kind == .eulerJacobi {
+            WatchValueField(title: "a · Основание",key:"a",value:$i.a)
+            WatchValueField(title: "m · Нечётный модуль",key:"m",value:$i.m)
+        } else if kind == .inverse && i.polynomials {
             WatchValueField(title: "A(α) · коэффициенты", key: "polyA", value: $i.polyA)
             WatchValueField(title: "M(α) · модуль", key: "polyM", value: $i.polyM)
             WatchValueField(title: "p · простой модуль", key: "p", value: $i.p)
@@ -122,10 +152,10 @@ struct CipollaInputView: View {
                 WatchValueField(title: "p · простой модуль", key: "p", value: $p)
                 CourseDisclosureGroup("Параметры") { WatchValueField(title: "δ · автоматически", key: "delta", value: $delta) }
                 Button("Пример из конспекта") { a = "29"; p = "109"; delta = "" }
-                Button("Решить") { model.a = a; model.p = p; model.delta = delta; model.solve(); dismiss() }
+                Button("Решить") { model.a = a; model.p = p; model.delta = delta; model.hasSubmittedCondition = true; model.solve(); dismiss() }
                     .buttonStyle(.borderedProminent).accessibilityIdentifier("cipollaSolve")
             }.navigationTitle("Условие").toolbar { ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } } }
-        }.onAppear { a = model.a; p = model.p; delta = model.delta }
+        }.onAppear { if model.hasSubmittedCondition { a = model.a; p = model.p; delta = model.delta } }
     }
 }
 struct RabinInputView: View {
@@ -142,6 +172,6 @@ struct RabinInputView: View {
                 Button("Пример из конспекта") { f = "1,3,2,1"; q = "7" }
                 Button("Решить") { model.solve(coefficients: f, q: q); dismiss() }.buttonStyle(.borderedProminent).accessibilityIdentifier("rabinSolve")
             }.navigationTitle("Условие").toolbar { ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } } }
-        }.onAppear { f = model.coefficients; q = model.q }
+        }.onAppear { if model.hasSubmittedCondition { f = model.coefficients; q = model.q } }
     }
 }

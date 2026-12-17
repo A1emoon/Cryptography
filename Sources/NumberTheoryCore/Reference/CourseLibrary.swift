@@ -90,6 +90,8 @@ struct ReferenceEntry: Codable, Sendable, Identifiable {
     let sourceStatement: String?
     let writtenProof: ReferenceWrittenProof?
     let verbatimDefinition: ReferenceDefinition?
+    let exam: Int?
+    var isArchived: Bool { exam != 2 }
     var isRequired: Bool { tier == .required }
     var badge: String {
         if tier == .required { return kind == .theorem ? "Основной список · №\(courseOrder ?? 0)" : "Определение из конспекта" }
@@ -130,6 +132,7 @@ struct CourseLibrary: Codable, Sendable {
             let all = Self.normalized(([entry.title,entry.body,number] + entry.aliases + entry.proof.map(\.text) + (entry.verbatimDefinition?.blocks.map { $0.text + " " + ($0.atoms + $0.prefix + $0.rows.flatMap { $0.value + $0.condition }).map { $0.a + " " + $0.b + " " + $0.c }.joined(separator: " ") } ?? [])).joined(separator: " "))
             return words.allSatisfy { all.contains($0) }
         }.sorted {
+            if $0.isArchived != $1.isArchived { return !$0.isArchived }
             if $0.tier != $1.tier { return $0.tier.rank < $1.tier.rank }
             if let a = $0.courseOrder, let b = $1.courseOrder, a != b { return a < b }
             return $0.title.localizedStandardCompare($1.title) == .orderedAscending

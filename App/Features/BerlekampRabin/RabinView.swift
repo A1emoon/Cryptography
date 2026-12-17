@@ -114,7 +114,7 @@ private struct RabinInputView: View {
                 } }
         }.keyboardType(.numbersAndPunctuation).textInputAutocapitalization(.never).autocorrectionDisabled()
             .presentationDetents([.large])
-            .onAppear { f = model.coefficients; q = model.q }
+            .onAppear { if model.hasSubmittedCondition { f = model.coefficients; q = model.q } }
     }
 }
 #endif

@@ -1,0 +1,732 @@
+import Foundation
+
+struct ExamMatrix: Sendable, Equatable {
+    let rows: [[String]]
+    var operation = ""
+    var implies = false
+}
+
+struct ExamLine: Sendable {
+    let text: String
+    var modulus: UInt64? = nil
+    var products: [RecordedProduct] = []
+    var reason: String = ""
+    var isSystem = false
+    var matrices: [ExamMatrix] = []
+}
+
+struct ExamSolution: Sendable {
+    var lines: [ExamLine] = []
+    var answer = ""
+    private struct PowerKey: Hashable, Sendable {
+        let base: UInt64
+        let exponent: UInt64
+        let modulus: UInt64
+    }
+    private var writtenPowers: [PowerKey: UInt64] = [:]
+
+    mutating func write(_ text: String, mod: UInt64? = nil, work: [(UInt64, UInt64)] = [], reason: String = "") {
+        let products = mod.map { modulus in
+            work.enumerated().map { index, operands in
+                RecordedProduct(id: String(index), a: operands.0, b: operands.1, modulus: modulus)
+            }
+        } ?? []
+        lines.append(ExamLine(text: text, modulus: mod, products: products, reason: reason))
+    }
+
+    mutating func writeSystem(_ equations: [String], mod: UInt64) {
+        lines.append(ExamLine(text: equations.joined(separator: "\n"), modulus: mod, isSystem: true))
+    }
+
+    mutating func writeMatrices(_ matrices: [ExamMatrix], mod: UInt64) {
+        lines.append(ExamLine(text:"",modulus:mod,matrices:matrices))
+    }
+
+    mutating func power(_ a: UInt64, _ e: UInt64, _ m: UInt64, check: () throws -> Void) throws -> UInt64 {
+        let base = String(a)
+        let key = PowerKey(base:a,exponent:e,modulus:m)
+        if let result = writtenPowers[key] { return result }
+        if e == 0 { write("\(base)^{0} = 1"); writtenPowers[key] = 1; return 1 }
+        var bit: UInt64 = 1, residue = a, squares: [(UInt64, UInt64)] = [(1,a)]
+        while bit <= e / 2 {
+            try check()
+            let squareKey = PowerKey(base:a,exponent:bit*2,modulus:m)
+            let next: UInt64
+            if let known = writtenPowers[squareKey] {
+                next = known
+            } else {
+                next = Mod64.multiply(residue,residue,m)
+                let raw = Natural(residue) * Natural(residue)
+                write("\(base)^{\(bit*2)} " + (bit == 1 ? "=" : "≡") + " \(residue) · \(residue) = \(raw) ≡ \(next)", mod:m, work:[(residue,residue)])
+                writtenPowers[squareKey] = next
+            }
+            bit *= 2; residue = next; squares.append((bit,residue))
+        }
+        let selected = squares.reversed().filter { e & $0.0 != 0 }
+        if selected.count == 1 { return selected[0].1 }
+        write("\(e) = " + selected.map { String($0.0) }.joined(separator: " + "))
+        let powers = selected.map { $0.0 == 1 ? base : "\(base)^{\($0.0)}" }.joined(separator: " · ")
+        write("\(base)^{\(e)} = " + powers + " ≡ " + selected.map { String($0.1) }.joined(separator: " · "), mod:m)
+        var product = selected[0].1
+        var accumulatedExponent = selected[0].0
+        for (exponent, value) in selected.dropFirst() {
+            let next = Mod64.multiply(product,value,m)
+            let previous = accumulatedExponent
+            accumulatedExponent += exponent
+            write("\(base)^{\(accumulatedExponent)} = \(base)^{\(previous)} · \(base)^{\(exponent)} ≡ \(product) · \(value) = \(Natural(product)*Natural(value)) ≡ \(next)",mod:m,work:[(product,value)])
+            product = next
+            writtenPowers[PowerKey(base:a,exponent:accumulatedExponent,modulus:m)] = next
+        }
+        return product
+    }
+}
+
+enum ExamInputError: LocalizedError {
+    case message(String)
+    var errorDescription: String? { if case .message(let value) = self { return value }; return nil }
+}
+
+enum ExamAlgorithms {
+    private static func sub(_ a: UInt64,_ b: UInt64,_ m: UInt64) -> UInt64 { a >= b ? a-b : m-(b-a) }
+    private static func neg(_ a: UInt64,_ m: UInt64) -> UInt64 { a == 0 ? 0 : m-a }
+    private static func inverse(_ a: UInt64,_ m: UInt64) -> UInt64? {
+        var r = m, s = a % m, x: UInt64 = 0, y: UInt64 = 1
+        while s != 0 {
+            let quotient = r/s
+            (r,s) = (s,r%s)
+            (x,y) = (y,sub(x,Mod64.multiply(quotient%m,y,m),m))
+        }
+        return r == 1 ? x : nil
+    }
+    private static func sqrtFloor(_ n: UInt64) -> UInt64 {
+        var root = UInt64(Double(n).squareRoot())
+        while root > 0 && root > n/root { root -= 1 }
+        while root+1 <= n/(root+1) { root += 1 }
+        return root
+    }
+    private static func factorBase(_ raw: String, modulus: UInt64, forAdleman: Bool = false,
+                                   into out: inout ExamSolution, check: () throws -> Void) throws -> [UInt64] {
+        let bound: UInt64
+        if raw.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+            let bits = UInt64(64 - (modulus - 1).leadingZeroBitCount)
+            let rounded = forAdleman ? UInt64(64 - (bits - 1).leadingZeroBitCount) : UInt64(63 - bits.leadingZeroBitCount)
+            let symbol = forAdleman ? "q" : "m"
+            let formula = "[log_{2}⌈log_{2} \(symbol)⌉] = [log_{2}⌈log_{2} \(modulus)⌉] = [log_{2} \(bits)] = \(rounded)"
+            let rounding = forAdleman ? "вверх" : "вниз"
+            let reason = "Внутренние ⌈ ⌉ округляют вверх. В этой формуле внешние [ ] означают округление \(rounding), как в числовом примере конспекта."
+            bound = max(2, rounded)
+            if bound == rounded {
+                out.write("B = " + formula, reason: reason)
+            } else {
+                out.write(formula, reason: reason)
+                out.write("B = max(2, \(rounded)) = \(bound)")
+            }
+        } else {
+            bound = try Mod64.modulus(raw)
+            out.write("B = \(bound) (по условию)")
+        }
+        guard bound <= 97 else { throw ExamInputError.message("Введите границу факторной базы B от 2 до 97.") }
+        var primes: [UInt64] = []
+        for p in 2...bound where !forAdleman || p < modulus {
+            if try Prime64.isPrime(p,check:check) { primes.append(p) }
+        }
+        let restriction = forAdleman && bound >= modulus ? ", p < q" : ""
+        out.write("F(B) = {p ∈ ℙ ∣ p ≤ B\(restriction)} = {" + primes.map(String.init).joined(separator: ", ") + "}")
+        return primes
+    }
+    private static func smooth(_ value: UInt64, _ primes: [UInt64]) -> (powers: [UInt64], remainder: UInt64) {
+        guard value > 0 else { return (primes.map{_ in 0},0) }
+        var rest = value
+        let powers = primes.map { prime -> UInt64 in
+            var exponent: UInt64 = 0
+            while rest % prime == 0 { rest /= prime; exponent += 1 }
+            return exponent
+        }
+        return (powers,rest)
+    }
+    private static func expansion(_ powers: [UInt64], _ primes: [UInt64]) -> String {
+        let terms = zip(primes,powers).filter{$0.1 > 0}.map { $0.1 == 1 ? String($0.0) : "\($0.0)^{\($0.1)}" }
+        return terms.isEmpty ? "1" : terms.joined(separator:" · ")
+    }
+    private static func gcdTrace(_ m: UInt64, _ d: UInt64, _ out: inout ExamSolution) -> UInt64 {
+        var a = m, b = d
+        while b != 0 { out.write("\(a) = \(b) · \(a/b) + \(a%b)"); (a,b) = (b,a%b) }
+        out.write("НОД(\(m), \(d)) = \(a)")
+        return a
+    }
+
+    private static func binaryGCDTrace(_ m: UInt64, _ difference: UInt64, _ out: inout ExamSolution) -> UInt64 {
+        // Dixon has already removed the factor 2, so the two arguments cannot both be even.
+        var a = m, b = difference
+        var chain = ["НОД(\(a), \(b))"]
+        while b != 0 && a != b {
+            if a.isMultiple(of:2) { a /= 2 }
+            else if b.isMultiple(of:2) { b /= 2 }
+            else if a > b { a -= b }
+            else { b -= a }
+            chain.append("НОД(\(a), \(b))")
+            if chain.count == 6 { out.write(chain.joined(separator:" = ")); chain = [chain.last!] }
+        }
+        chain.append(String(a))
+        out.write(chain.joined(separator:" = "),reason:"Если один аргумент чётный, а другой нечётный, делим чётный на 2. Для двух нечётных заменяем больший на разность.")
+        return a
+    }
+
+    static func dixon(_ input: String, bound: String, bases: String, check: () throws -> Void) throws -> ExamSolution {
+        let m = try Mod64.modulus(input)
+        let supplied = try bases.split(whereSeparator: { $0.isWhitespace || ",;".contains($0) }).map {
+            try Mod64.integer(String($0),name:"aᵢ")
+        }
+        guard supplied.count <= 512 else { throw ExamInputError.message("Введите не более 512 чисел aᵢ.") }
+        var out = ExamSolution()
+        out.write("m = \(m)")
+        var wrotePairFormulas = false
+        func find(_ n: UInt64, candidates: [DecimalInteger], into out: inout ExamSolution) throws -> UInt64? {
+            if n.isMultiple(of:2) { out.write("\(n) = 2 · \(n/2)"); return 2 }
+            if n != m { out.write("m = \(n)") }
+            let primes = try factorBase(bound,modulus:n,into:&out,check:check)
+            if candidates.isEmpty && !wrotePairFormulas {
+                out.write("a_{i} = ⌈√(im)⌉, b_{i} = a_{i}^{2} − im")
+                wrotePairFormulas = true
+            } else if !candidates.isEmpty {
+                out.write("b_{i} = a_{i}^{2} mod m")
+            }
+            var rows: [(a: UInt64, powers: [UInt64], index: Int)] = []
+            var pivots: [Int:(mask:UInt64, combination:Set<Int>)] = [:]
+            var dependencies: [Set<Int>] = []
+            func attempt(_ x: UInt64, _ y: UInt64, _ out: inout ExamSolution) -> UInt64? {
+                out.write("\(x)^{2} ≡ \(y)^{2}",mod:n)
+                if x == y || x == neg(y,n) {
+                    out.write("\(x) ≡ \(x == y ? "" : "−")\(y)",mod:n,reason:"Лемма Лежандра требует сравнимости квадратов и несовпадения оснований с точностью до знака.")
+                    return nil
+                }
+                out.write("\(x) ≢ ±\(y)",mod:n,reason:"По лемме Лежандра НОД(m, x − y) даёт нетривиальный делитель.")
+                let difference = x >= y ? x-y : y-x
+                out.write("d = НОД(m, |x − y|) = НОД(\(n), |\(x) − \(y)|) = НОД(\(n), \(difference))")
+                let factor = binaryGCDTrace(n,difference,&out)
+                return factor > 1 && factor < n ? factor : nil
+            }
+            func tryRelation(_ selected: Set<Int>, _ out: inout ExamSolution) -> UInt64? {
+                let relation = selected.sorted().map{rows[$0]}
+                let indices = relation.map{String($0.index)}.joined(separator:", ")
+                out.write("I = {\(indices)}, ⊕_{i∈I} α_{i} = 0")
+                var exponents = primes.map{_ in UInt64(0)}
+                var x: UInt64 = 1
+                for row in relation {
+                    let next = Mod64.multiply(x,row.a,n)
+                    out.write("\(x) · \(row.a) ≡ \(next)",mod:n,work:[(x,row.a)])
+                    x=next
+                    for j in primes.indices { exponents[j]+=row.powers[j] }
+                }
+                out.write("x ≡ ∏_{i∈I} a_{i} ≡ " + relation.map { String($0.a) }.joined(separator: " · ") + " ≡ \(x)", mod:n)
+                out.write("∏_{i∈I} b_{i} = \(expansion(exponents,primes)) = (\(expansion(exponents.map{$0/2},primes)))^{2}")
+                let y = zip(primes,exponents).reduce(UInt64(1)) { value, item in
+                    var product = value
+                    for _ in 0..<(item.1/2) {
+                        let next = Mod64.multiply(product,item.0,n)
+                        out.write("\(product) · \(item.0) ≡ \(next)",mod:n,work:[(product,item.0)])
+                        product = next
+                    }
+                    return product
+                }
+                out.write("y ≡ √(∏_{i∈I} b_{i}) ≡ \(expansion(exponents.map { $0/2 }, primes)) ≡ \(y)",mod:n)
+                return attempt(x,y,&out)
+            }
+            let count = candidates.isEmpty ? 512 : candidates.count
+            for index in 1...count {
+                try check()
+                let a: UInt64
+                let b: UInt64
+                if candidates.isEmpty {
+                    let (target, overflow) = n.multipliedReportingOverflow(by: UInt64(index))
+                    if overflow { break }
+                    let floor = sqrtFloor(target)
+                    let ceiling = floor * floor == target ? floor : floor + 1
+                    a = ceiling % n
+                    b = Mod64.multiply(a,a,n)
+                    out.write("a_{\(index)} = ⌈√(\(index) · \(n))⌉ = ⌈√\(target)⌉ = \(ceiling)")
+                    let square = Natural(ceiling) * Natural(ceiling)
+                    let difference = square - Natural(target)
+                    let alreadyReduced = difference == Natural(b)
+                    let prefix = alreadyReduced ? "b_{\(index)} = " : ""
+                    out.write("\(prefix)\(ceiling)^{2} − \(index) · \(n) = \(ceiling) · \(ceiling) − \(target) = \(square) − \(target) = \(difference)",
+                              mod:n,work:[(ceiling,ceiling)])
+                    if !alreadyReduced { out.write("b_{\(index)} = (a_{\(index)}^{2} − \(index) · \(n)) mod \(n) = \(difference) mod \(n) = \(b)") }
+                } else {
+                    let supplied = candidates[index-1]
+                    a = try Mod64.residue(supplied,n,check:check)
+                    b = Mod64.multiply(a,a,n)
+                    out.write("a_{\(index)} = \(supplied) ≡ \(a)",mod:n)
+                    out.write("a_{\(index)}^{2} ≡ \(a)^{2} = \(a) · \(a) = \(Natural(a)*Natural(a)) ≡ \(b) = b_{\(index)}",mod:n,work:[(a,a)])
+                }
+                if b == 0 {
+                    let d = gcdTrace(n,a,&out)
+                    if d > 1 && d < n { return d }
+                    continue
+                }
+                let f = smooth(b,primes)
+                let y = sqrtFloor(b)
+                if y*y == b {
+                    let membership = f.remainder != 1 ? " ∉ S(m, B)" : ""
+                    out.write("b_{\(index)} = \(b) = \(y)^{2}\(membership), x ≡ a_{\(index)} ≡ \(a), y = √b_{\(index)} = \(y)",mod:n)
+                    if let factor = attempt(a,y,&out) { return factor }
+                }
+                if f.remainder != 1 {
+                    let part = expansion(f.powers,primes)
+                    if part == "1" {
+                        out.write("b_{\(index)} = \(b) ∉ S(m, B)",reason:"После деления на все простые из F(B) остался множитель \(f.remainder) > 1.")
+                    } else {
+                        out.write("b_{\(index)} = \(part) · \(f.remainder) ∉ S(m, B)",reason:"После деления на все простые из F(B) остался множитель \(f.remainder) > 1.")
+                    }
+                    continue
+                }
+                let parity = f.powers.map{$0%2}
+                let vector = f.powers.map(String.init).joined(separator:", ")
+                let reduced = parity.map(String.init).joined(separator:", ")
+                let smoothness = b == 1 ? "b_{\(index)} = 1 (пустое произведение)" : "b_{\(index)} = \(expansion(f.powers,primes)) ∈ S(m, B)"
+                out.write("\(smoothness), α_{\(index)} = (\(vector)) mod 2 = (\(reduced))")
+                if y*y == b && (a == y || a == neg(y,n)) { continue }
+                var mask = parity.enumerated().reduce(UInt64(0)){ $0 | ($1.element << $1.offset) }
+                var combination: Set<Int> = [rows.count]
+                rows.append((a,f.powers,index))
+                while mask != 0 {
+                    let pivot = mask.trailingZeroBitCount
+                    guard let row = pivots[pivot] else { pivots[pivot] = (mask,combination); break }
+                    mask ^= row.mask
+                    combination.formSymmetricDifference(row.combination)
+                    out.write("I = {"+combination.sorted().map{String(rows[$0].index)}.joined(separator:", ")+"}, ⊕ α_{i} = ("+primes.indices.map{String((mask >> $0)&1)}.joined(separator:", ")+")",reason:"Складываем строки по модулю 2, чтобы исключить ведущую единицу.")
+                }
+                if mask == 0 {
+                    if y*y != b || combination.count > 1, let factor = tryRelation(combination,&out) { return factor }
+                    let previous = dependencies.suffix(5)
+                    for flags in 1..<(1 << previous.count) {
+                        try check()
+                        var union = combination
+                        for (i,d) in previous.enumerated() where flags & (1 << i) != 0 { union.formSymmetricDifference(d) }
+                        // A failed relation with unit coordinates gives a trivial square root of one.
+                        // Test combinations numerically before expanding their full written calculation.
+                        let product = union.reduce(UInt64(1)) { Mod64.multiply($0,rows[$1].a,n) }
+                        if Mod64.gcd(product,n) == n { continue }
+                        var powers = primes.map{_ in UInt64(0)}
+                        for row in union { for j in primes.indices { powers[j] += rows[row].powers[j] } }
+                        var second: UInt64 = 1
+                        for (j,p) in primes.enumerated() { second = Mod64.multiply(second,try Mod64.power(p,powers[j]/2,n,check:check),n) }
+                        if product != second && product != neg(second,n), let factor = tryRelation(union,&out) { return factor }
+                    }
+                    dependencies.append(combination)
+                }
+            }
+            return nil
+        }
+        var factors: [UInt64] = [], unresolved: [UInt64] = []
+        func split(_ n: UInt64, candidates: [DecimalInteger], into out: inout ExamSolution) throws {
+            if try Prime64.isPrime(n,check:check) { factors.append(n); out.write("\(n) ∈ ℙ"); return }
+            if let d = try find(n,candidates:candidates,into:&out) {
+                out.write("\(n) : \(d) = \(n/d) ⇒ \(n) = \(d) · \(n/d)")
+                try split(d,candidates:[],into:&out)
+                try split(n/d,candidates:[],into:&out)
+            } else { unresolved.append(n); out.write("Для \(n) нужны дополнительные пары (a_{i}, b_{i}) или другая база.") }
+        }
+        try split(m,candidates:supplied,into:&out)
+        out.answer = "\(m) = "+(factors+unresolved).sorted().map(String.init).joined(separator:" · ")
+        if !unresolved.isEmpty { out.answer += " · разложение не завершено" }
+        return out
+    }
+
+    static func witness(a raw: String, modulus: String, check: () throws -> Void) throws -> ExamSolution {
+        let m = try Mod64.modulus(modulus)
+        guard m % 2 == 1 else { throw ExamInputError.message("Для теста Эйлера–Якоби нужен нечётный модуль m > 2.") }
+        let input = try Mod64.integer(raw,name:"a"), a = try Mod64.residue(input,m,check:check)
+        guard a != 0 else { throw ExamInputError.message("Возьмите основание, которое не равно 0 по модулю m.") }
+        var out = ExamSolution()
+        out.write("a = \(input), m = \(m)")
+        if input.description != String(a) { out.write("a ≡ \(a)",mod:m) }
+        out.write("a^{(m−1)/2} ≡ ⟦a¦m⟧_{J} ⇒ a — свидетель простоты по тесту",mod:m)
+        out.write("a^{(m−1)/2} ≢ ⟦a¦m⟧_{J} ⇒ a — свидетель составности",mod:m)
+        let d = gcdTrace(m,a,&out)
+        if d > 1 { out.answer = "\(a) — свидетель составности: найден делитель \(d)"; return out }
+        let e = (m-1)/2
+        out.write("e = ⟦m − 1¦2⟧ = ⟦\(m) − 1¦2⟧ = \(e)")
+        out.write("\(a)^{(\(m)−1)/2} = \(a)^{\(e)}")
+        let result = try out.power(a,e,m,check:check)
+        if result != 1 && result != m-1 {
+            out.write("НОД(a, m) = 1 ⇒ ⟦\(input)¦\(m)⟧_{J} ∈ {−1, 1}")
+            out.write("\(result) ∉ {1, \(m-1)} ⇒ \(a)^{\(e)} ≡ \(result) ≢ ⟦\(input)¦\(m)⟧_{J}",mod:m)
+            out.answer = "\(a) — свидетель составности \(m)"
+            return out
+        }
+        let trace = try LegendreSolver.solve(input,modulus:Natural(m),check:check)
+        let symbol = "⟦\(input)¦\(m)⟧_{J}"
+        var chain = symbol
+        for stage in trace.stages.dropFirst() {
+            if let terminal = stage.terminal {
+                chain += " = \(terminal)"
+                continue
+            }
+            guard let numerator = stage.numerator, let denominator = stage.denominator else { continue }
+            let term = (stage.sign == -1 ? "−" : "") + "⟦\(numerator)¦\(denominator)⟧_{J}"
+            if let derivation = stage.exponentDerivation, let exponent = stage.factorExponent {
+                let sign = stage.sign == -1 ? "−" : ""
+                let nextSymbol = "⟦\(numerator)¦\(denominator)⟧_{J}"
+                for identity in stage.identities { out.write(identity) }
+                out.write("e_{J} = ⟦\(derivation.symbolicNumerator)¦\(derivation.denominator)⟧ = ⟦\(derivation.numeratorExpression)¦\(derivation.denominator)⟧ = \(exponent)",
+                          reason:derivation.rule)
+                chain += " = \(sign)(−1)^{\(exponent)} · \(nextSymbol)"
+            } else {
+                chain += " = " + term
+            }
+        }
+        out.write(chain)
+        let jacobi: UInt64 = trace.value == -1 ? m-1 : UInt64(trace.value)
+        out.write("\(a)^{\(e)} ≡ \(result) \(result == jacobi ? "≡" : "≢") \(trace.value) = \(symbol)",mod:m)
+        out.answer = result == jacobi ? "\(a) проходит тест Эйлера–Якоби для \(m)" : "\(a) — свидетель составности \(m)"
+        if result == jacobi {
+            out.write("a = \(a) — свидетель простоты в смысле теста Эйлера–Якоби.",reason:"Совпадение для одного основания допускает составное m. Например, основание 2 проходит тест для 561.")
+        }
+        return out
+    }
+
+    static func triple(a rawA: String, b rawB: String, x rawX: String, y rawY: String, p rawP: String, check: () throws -> Void) throws -> ExamSolution {
+        let p = try Mod64.modulus(rawP,prime:true,check:check)
+        guard p > 3 else { throw ExamInputError.message("Для формы y² = x³ + ax + b нужен простой модуль p > 3.") }
+        func residue(_ raw: String, _ label: String) throws -> UInt64 { try Mod64.residue(Mod64.integer(raw,name:label),p,check:check) }
+        let a = try residue(rawA,"a"), b = try residue(rawB,"b"), x = try residue(rawX,"x"), y = try residue(rawY,"y")
+        func mul(_ a: UInt64,_ b: UInt64) -> UInt64 { Mod64.multiply(a,b,p) }
+        func add(_ a: UInt64,_ b: UInt64) -> UInt64 { Mod64.add(a,b,p) }
+        let delta = add(mul(4%p,mul(mul(a,a),a)),mul(27%p,mul(b,b)))
+        guard delta != 0 else { throw ExamInputError.message("Получилась вырожденная кривая: 4a³ + 27b² ≡ 0.") }
+        guard mul(y,y) == add(add(mul(mul(x,x),x),mul(a,x)),b) else { throw ExamInputError.message("Точка не принадлежит заданной кривой.") }
+        var out = ExamSolution()
+        out.write("y^{2} ≡ x^{3} + \(a)x + \(b), A = (\(x), \(y))",mod:p)
+        out.write("4a^{3}+27b^{2} = 4 · \(a)^{3} + 27 · \(b)^{2} ≡ \(delta) ≢ 0",mod:p)
+        typealias Point = (x:UInt64,y:UInt64)
+        func exact(_ value: UInt64) -> DecimalInteger { DecimalInteger(Natural(value)) }
+        func verify(_ point: Point, name: String, out: inout ExamSolution) {
+            let px = Natural(point.x), py = Natural(point.y)
+            let left = py * py, right = px * px * px + Natural(a) * px + Natural(b)
+            let residue = mul(point.y,point.y)
+            out.write("\(point.y)^{2} = \(point.y) · \(point.y) = \(left) ≡ \(residue) ≡ \(right) = \(point.x)^{3} + \(a) · \(point.x) + \(b) ⇒ \(name) ∈ E",
+                      mod:p,work:[(point.y,point.y)])
+        }
+        verify((x,y),name:"A",out:&out)
+        func sum(_ lhs: Point, _ rhs: Point, lhsName: String, rhsName: String, name: String, out: inout ExamSolution) -> Point? {
+            let doubling = lhs == rhs
+            if lhs.x == rhs.x && add(lhs.y,rhs.y) == 0 {
+                out.write("\(lhsName) + \(rhsName) = O",reason:"Прямая вертикальна. Точки противоположны, поэтому сумма — бесконечно удалённая точка.")
+                return nil
+            }
+            let num = doubling ? add(mul(3,mul(lhs.x,lhs.x)),a) : sub(lhs.y,rhs.y,p)
+            let den = doubling ? add(lhs.y,lhs.y) : sub(lhs.x,rhs.x,p)
+            let numExpr = doubling ? "3 · \(lhs.x)^{2} + \(a)" : "\(lhs.y) − \(rhs.y)"
+            let denExpr = doubling ? "2 · \(lhs.y)" : "\(lhs.x) − \(rhs.x)"
+            let rawNum = doubling ? exact(3)*exact(lhs.x)*exact(lhs.x)+exact(a) : exact(lhs.y)-exact(rhs.y)
+            let rawDen = doubling ? exact(2)*exact(lhs.y) : exact(lhs.x)-exact(rhs.x)
+            let inv = inverse(den,p)!
+            let slope = mul(num,inv), c = sub(lhs.y,mul(slope,lhs.x),p)
+            let x2 = sub(sub(mul(slope,slope),lhs.x,p),rhs.x,p)
+            let y2 = neg(add(mul(slope,x2),c),p)
+            let formula = doubling ? "⟦3x_{A}^{2} + a¦2y_{A}⟧" : "⟦y_{2A} − y_{A}¦x_{2A} − x_{A}⟧"
+            out.write("λ_{\(name)} = \(formula) = ⟦\(numExpr)¦\(denExpr)⟧ = ⟦\(rawNum)¦\(rawDen)⟧ ≡ ⟦\(num)¦\(den)⟧" + (den == 1 ? " = \(slope)" : ""),mod:p)
+            if den != 1 {
+                var oldR = p, r = den
+                var oldCoefficient = DecimalInteger(.zero), coefficient = DecimalInteger(.one)
+                while r != 0 {
+                    let quotient = oldR/r
+                    out.write("\(oldR) = \(r) · \(quotient) + \(oldR%r)")
+                    (oldR,r) = (r,oldR%r)
+                    (oldCoefficient,coefficient) = (coefficient, oldCoefficient - DecimalInteger(Natural(quotient))*coefficient)
+                    out.write("\(oldR) ≡ (\(oldCoefficient)) · \(den)",mod:p)
+                }
+                out.write("\(den)^{−1} ≡ \(oldCoefficient) ≡ \(inv)",mod:p)
+                out.write("\(den) · \(inv) = \(Natural(den)*Natural(inv)) ≡ 1",mod:p,work:[(den,inv)])
+                out.write("λ_{\(name)} ≡ \(num) · \(den)^{−1} ≡ \(num) · \(inv) = \(Natural(num)*Natural(inv)) ≡ \(slope)",mod:p,work:[(num,inv)])
+            }
+            let rawC = exact(lhs.y) - exact(slope)*exact(lhs.x)
+            let rawX = exact(slope)*exact(slope) - exact(lhs.x) - exact(rhs.x)
+            let rawY = (exact(slope)*exact(x2) + exact(c)).negated
+            out.write("c_{\(name)} ≡ y_{\(lhsName)} − λ_{\(name)}x_{\(lhsName)} ≡ \(lhs.y) − \(slope) · \(lhs.x) = \(rawC) ≡ \(c)",mod:p,work:[(slope,lhs.x)])
+            let subtract = doubling ? "2x_{A}" : "x_{\(lhsName)} − x_{\(rhsName)}"
+            out.write("x_{\(name)} ≡ λ_{\(name)}^{2} − \(subtract) ≡ \(slope) · \(slope) − \(lhs.x) − \(rhs.x) = \(rawX) ≡ \(x2)",mod:p,work:[(slope,slope)])
+            out.write("y_{\(name)} ≡ −(λ_{\(name)}x_{\(name)} + c_{\(name)}) ≡ −(\(slope) · \(x2) + \(c)) = \(rawY) ≡ \(y2)",mod:p,work:[(slope,x2)])
+            out.write("\(name) = (\(x2), \(y2))")
+            verify((x2,y2),name:name,out:&out)
+            return (x2,y2)
+        }
+        let point: Point = (x,y)
+        out.write("2A = A + A")
+        if let doubled = sum(point,point,lhsName:"A",rhsName:"A",name:"2A",out:&out) {
+            out.write("3A = 2A + A")
+            if let result = sum(doubled,point,lhsName:"2A",rhsName:"A",name:"3A",out:&out) {
+                out.answer = "3A = (\(result.x), \(result.y))"
+            } else { out.answer = "3A = O" }
+        } else { out.write("3A = O + A = A"); out.answer = "3A = (\(x), \(y))" }
+        return out
+    }
+}
+
+extension ExamAlgorithms {
+    private struct LogRelation {
+        let exponent: UInt64
+        let value: UInt64
+        let powers: [UInt64]
+    }
+
+    static func adleman(a rawA: String, b rawB: String, q rawQ: String, bound: String, check: () throws -> Void) throws -> ExamSolution {
+        let q = try Mod64.modulus(rawQ,prime:true,check:check), order = q-1
+        let a = try Mod64.residue(Mod64.integer(rawA,name:"a"),q,check:check)
+        let b = try Mod64.residue(Mod64.integer(rawB,name:"b"),q,check:check)
+        guard a != 0, b != 0 else { throw ExamInputError.message("Для алгоритма нужны ненулевые остатки a и b.") }
+        var out = ExamSolution()
+        out.write("\(a)^{x} ≡ \(b)",mod:q)
+        if q == 2 { out.answer = "x ∈ ℤ"; return out }
+        let factors = try FactorizationSolver.solve(order,check:check).factors
+        out.write("q − 1 = \(q) − 1 = \(order) = " + expansion(factors.map { UInt64($0.exponent) },factors.map { $0.prime }))
+        out.write("P_{q}(a) ∣ q − 1, p ∈ ℙ, p ∣ q − 1",
+                  reason:"Если порядок a — собственный делитель q − 1, то он делит (q − 1)/p для некоторого простого p ∣ q − 1.")
+        for f in factors {
+            let e = order/f.prime
+            out.write("⟦q − 1¦p⟧ = ⟦\(order)¦\(f.prime)⟧ = \(e)")
+            let value = try out.power(a,e,q,check:check)
+            guard value != 1 else { throw ExamInputError.message("Основание a должно быть первообразным корнем по модулю q.") }
+            out.write("\(a)^{\(e)} ≡ \(value) ≢ 1",mod:q)
+        }
+        out.write("P_{\(q)}(\(a)) = \(order)")
+        let primes = try factorBase(bound,modulus:q,forAdleman:true,into:&out,check:check)
+        let names = primes.indices.map{"y_{\($0+1)}"}
+        out.write(zip(names,primes).map{"\($0.0) = ind_{\(a)}(\($0.1))"}.joined(separator:", "))
+        var shift: UInt64 = 0, shifted = b
+        let initial = smooth(b,primes)
+        var decomposed = initial
+        let maxTrials = min(order,20_000)
+        out.write("c_{δ} = (a^{δ}b) mod q = (a · c_{δ−1}) mod q (δ ≥ 1)")
+        out.write("c_{0} = b = \(b)")
+        repeat {
+            try check()
+            let previous = shifted
+            shift += 1
+            shifted = Mod64.multiply(a,previous,q)
+            decomposed = smooth(shifted,primes)
+            let part = expansion(decomposed.powers,primes)
+            let smoothness: String
+            if shifted == 1 {
+                smoothness = " (пустое произведение)"
+            } else if decomposed.remainder == 1 {
+                smoothness = (part == String(shifted) ? "" : " = \(part)") + " ∈ S(q, B)"
+            } else {
+                let factors = part == "1" ? "" : " = \(part) · \(decomposed.remainder)"
+                smoothness = factors + " ∉ S(q, B)"
+            }
+            out.write("c_{\(shift)} ≡ \(a) · \(previous) = \(Natural(a)*Natural(previous)) ≡ \(shifted)" + smoothness,
+                      mod:q,work:[(a,previous)])
+        } while decomposed.remainder != 1 && shift < maxTrials
+        if decomposed.remainder != 1 {
+            guard initial.remainder == 1 else {
+                throw ExamInputError.message("Гладкое значение aᵟ·b не найдено за \(maxTrials) шагов. Попробуйте увеличить B.")
+            }
+            shift = 0
+            shifted = b
+            decomposed = initial
+        }
+        let shiftedFactors = expansion(decomposed.powers,primes)
+        let factorization = shiftedFactors == String(shifted) ? "" : " = \(shiftedFactors)"
+        out.write("δ = \(shift), a^{δ}b ≡ \(a)^{\(shift)} · \(b) ≡ \(shifted)" + factorization,mod:q)
+        func expression(_ powers: [UInt64]) -> String {
+            let terms = zip(powers,names).filter{$0.0 > 0}.map{$0.0 == 1 ? $0.1 : "\($0.0)·\($0.1)"}
+            return terms.isEmpty ? "0" : terms.joined(separator:" + ")
+        }
+        out.write("x + δ ≡ ind_{a}(a^{δ}b) ≡ ind_{a}(c_{δ}) ⇒ x + \(shift) ≡ \(expression(decomposed.powers))",mod:order)
+        if shifted == 1 {
+            try finishLog(total:0,shift:shift,a:a,b:b,q:q,out:&out,check:check)
+            return out
+        }
+        if primes == [2,3], decomposed.powers[1] == 0,
+           let total = try firstFactorLog(a:a,q:q,power:decomposed.powers[0],out:&out,check:check) {
+            try finishLog(total:total,shift:shift,a:a,b:b,q:q,out:&out,check:check)
+            return out
+        }
+        // Retain a basis of relation rows modulo each prime divisor of q−1.
+        var pivots = factors.map { _ in [Int:[UInt64]]() }
+        var relations: [LogRelation] = []
+        var value: UInt64 = 1
+        for e in 1...maxTrials {
+            try check()
+            value = Mod64.multiply(value,a,q)
+            let f = smooth(value,primes)
+            guard f.remainder == 1 else { continue }
+            var useful = false
+            for (i,factor) in factors.enumerated() {
+                let p = factor.prime
+                var row = f.powers.map{$0%p}
+                for j in primes.indices where row[j] != 0 {
+                    if let previous = pivots[i][j] {
+                        let c = row[j]
+                        for k in j..<primes.count { row[k] = sub(row[k],Mod64.multiply(c,previous[k],p),p) }
+                    } else {
+                        let u = inverse(row[j],p)!
+                        for k in j..<primes.count { row[k] = Mod64.multiply(row[k],u,p) }
+                        pivots[i][j] = row
+                        useful = true
+                        break
+                    }
+                }
+            }
+            if useful { relations.append(LogRelation(exponent:e,value:value,powers:f.powers)) }
+            if pivots.allSatisfy({$0.count == primes.count}) { break }
+        }
+        guard pivots.allSatisfy({$0.count == primes.count}) else {
+            throw ExamInputError.message("За \(maxTrials) шагов не набралось достаточно независимых гладких соотношений. Попробуйте другую границу B.")
+        }
+        out.write("a^{j} ≡ ∏ p_{i}^{e_{i}}",mod:q)
+        out.write("ind_{a}(a^{j}) ≡ ∑ e_{i} · ind_{a}(p_{i})",mod:order)
+        for relation in relations {
+            _ = try out.power(a,relation.exponent,q,check:check)
+            out.write("\(a)^{\(relation.exponent)} ≡ \(relation.value) = \(expansion(relation.powers,primes))",mod:q)
+        }
+        out.writeSystem(relations.map { "\(expression($0.powers)) ≡ \($0.exponent)" },mod:order)
+        var logs = primes.map{_ in UInt64(0)}
+        var combined: UInt64 = 1
+        for f in factors {
+            try check()
+            var local: UInt64 = 1
+            for _ in 0..<f.exponent { local *= f.prime }
+            out.write("Модуль системы: \(local)")
+            var rows = relations.map{ relation in (relation.powers+[relation.exponent]).map{$0%local} }
+            out.writeMatrices([ExamMatrix(rows:rows.map { $0.map(String.init) })],mod:local)
+            for column in primes.indices {
+                try check()
+                let previousRows = rows
+                guard let pivot = (column..<rows.count).first(where:{rows[$0][column]%f.prime != 0}) else { throw NumberTheoryError.invariant }
+                if pivot != column {
+                    rows.swapAt(column,pivot)
+                    out.write("R_{\(column+1)} ↔ R_{\(pivot+1)}")
+                }
+                let unit = inverse(rows[column][column],local)!
+                rows[column] = rows[column].map{Mod64.multiply($0,unit,local)}
+                if unit != 1 { out.write("R_{\(column+1)} ← \(unit)R_{\(column+1)}") }
+                for j in rows.indices where j != column && rows[j][column] != 0 {
+                    let c = rows[j][column]
+                    rows[j] = zip(rows[j],rows[column]).map{sub($0.0,Mod64.multiply(c,$0.1,local),local)}
+                    out.write("R_{\(j+1)} ← R_{\(j+1)} − \(c)R_{\(column+1)}")
+                }
+                if pivot != column || unit != 1 || rows != previousRows {
+                    out.writeMatrices([ExamMatrix(rows:rows.map { $0.map(String.init) })],mod:local)
+                }
+            }
+            for j in primes.indices {
+                let rhs = rows[j].last!
+                out.write("\(names[j]) ≡ \(rhs)",mod:local)
+                let delta = sub(rhs,logs[j]%local,local)
+                let t = Mod64.multiply(delta,inverse(combined%local,local)!,local)
+                out.write("\(names[j]) = \(logs[j]) + \(combined)t, \(combined)t ≡ \(delta) ⇒ t ≡ \(t)",mod:local)
+                logs[j] += combined*t
+            }
+            combined *= local
+        }
+        var total: UInt64 = 0
+        for j in primes.indices {
+            out.write("\(names[j]) ≡ \(logs[j])",mod:order)
+            let result = try out.power(a,logs[j],q,check:check)
+            guard result == primes[j] else { throw NumberTheoryError.invariant }
+            out.write("\(a)^{\(logs[j])} ≡ \(primes[j])",mod:q)
+            total = Mod64.add(total,Mod64.multiply(decomposed.powers[j]%order,logs[j],order),order)
+        }
+        let substitution = zip(decomposed.powers,logs).filter{$0.0>0}.map{"\($0.0) · \($0.1)"}.joined(separator:" + ")
+        out.write("x + \(shift) ≡ \(substitution) ≡ \(total)",mod:order)
+        try finishLog(total:total,shift:shift,a:a,b:b,q:q,out:&out,check:check)
+        return out
+    }
+
+    private static func finishLog(total: UInt64, shift: UInt64, a: UInt64, b: UInt64, q: UInt64,
+                                  out: inout ExamSolution, check: () throws -> Void) throws {
+        let order = q - 1
+        let x = sub(total,shift%order,order)
+        out.write("x ≡ \(total) − \(shift) ≡ \(x)",mod:order)
+        guard try Mod64.power(a,x,q,check:check) == b else { throw NumberTheoryError.invariant }
+        out.answer = "x ≡ \(x) (mod \(order))"
+    }
+
+    // When the shifted residue is a power of 2, eliminate y₂ and solve only for indₐ(2).
+    private static func firstFactorLog(a: UInt64, q: UInt64, power: UInt64, out: inout ExamSolution,
+                                       check: () throws -> Void) throws -> UInt64? {
+        let order = q - 1
+        let cap = min(order - 1, 512)
+        var two: UInt64 = 1, generator: UInt64 = 1
+        var relationTwo: LogRelation?, relationA: LogRelation?
+        for e in 1...cap {
+            try check()
+            if relationTwo == nil {
+                two = Mod64.multiply(two,2,q)
+                let f = smooth(two,[2,3])
+                if f.remainder == 1 && f.powers[0] == 0 && f.powers[1] > 0 {
+                    relationTwo = LogRelation(exponent:e,value:two,powers:f.powers)
+                }
+            }
+            if relationA == nil {
+                generator = Mod64.multiply(generator,a,q)
+                let f = smooth(generator,[2,3])
+                if f.remainder == 1 && f.powers[1] > 0 {
+                    relationA = LogRelation(exponent:e,value:generator,powers:f.powers)
+                }
+            }
+            if relationTwo != nil && relationA != nil { break }
+        }
+        guard let r = relationTwo, let s = relationA else { return nil }
+        let u = r.exponent, v = r.powers[1], e = s.exponent, c1 = s.powers[0], c2 = s.powers[1]
+        let coefficient = c1*v + c2*u, rhs = v*e
+        let d = Mod64.gcd(coefficient,order), modulus = order/d
+        guard d <= 16, modulus > 1, rhs % d == 0, let inv = inverse(coefficient/d,modulus) else { return nil }
+        let y = Mod64.multiply(rhs/d,inv,modulus)
+        _ = try out.power(2,u,q,check:check)
+        out.write("2^{\(u)} ≡ \(r.value) = 3^{\(v)}",mod:q)
+        out.write("\(u) ind_{a}(2) ≡ \(v) ind_{a}(3) ⇒ \(u)y_{1} ≡ \(v)y_{2}",mod:order)
+        _ = try out.power(a,e,q,check:check)
+        out.write("\(a)^{\(e)} ≡ \(s.value) = \(expansion(s.powers,[2,3]))",mod:q)
+        let secondTerm = c2 == 1 ? "y_{2}" : "\(c2)y_{2}"
+        let left = c1 == 0 ? secondTerm : "\(c1 == 1 ? "" : String(c1))y_{1} + \(secondTerm)"
+        let negativeTerm = v == 1 ? "y_{2}" : "\(v)y_{2}"
+        out.writeSystem(["\(u)y_{1} − \(negativeTerm) ≡ 0", "\(left) ≡ \(e)"],mod:order)
+        let top = [String(u), "−\(v)", "0"]
+        let bottom = [String(c1), String(c2), String(e)]
+        var matrices = [ExamMatrix(rows:[top,bottom])]
+        if c2 == 1, c1 > 0, u % c1 == 0 {
+            let k = u/c1
+            let eliminated = ["0", "−\(v+k)", "−\(k*e)"]
+            let scaled = [String(coefficient), String(v+k), String((v+k)*e)]
+            matrices.append(ExamMatrix(rows:[bottom,top],operation:"R_{1} ↔ R_{2}"))
+            matrices.append(ExamMatrix(rows:[bottom,eliminated],operation:"R_{2} ← R_{2} − \(k)R_{1}"))
+            matrices.append(ExamMatrix(rows:[scaled,eliminated],operation:"R_{1} ← \(v+k)R_{1}",
+                                       implies:Mod64.gcd(v+k,order) != 1))
+            matrices.append(ExamMatrix(rows:[[String(coefficient),"0",String(rhs)],eliminated],
+                                       operation:"R_{1} ← R_{1} + R_{2}"))
+            out.writeMatrices(matrices,mod:order)
+            out.writeSystem(["\(coefficient)y_{1} ≡ \(rhs)", "−\(v+k)y_{2} ≡ −\(k*e)"],mod:order)
+        } else {
+            let first = c2 == 1 ? "R_{1}" : "\(c2)R_{1}"
+            let second = v == 1 ? "R_{2}" : "\(v)R_{2}"
+            matrices.append(ExamMatrix(rows:[[String(coefficient),"0",String(rhs)],bottom],
+                                       operation:"R_{1} ← \(first) + \(second)",implies:Mod64.gcd(c2,order) != 1))
+            out.writeMatrices(matrices,mod:order)
+        }
+        out.write("\(coefficient)y_{1} ≡ \(rhs)",mod:order)
+        out.write("d = НОД(\(coefficient), \(order)) = \(d), \(d) ∣ \(rhs), ⟦\(order)¦\(d)⟧ = \(modulus)")
+        out.write("⟦\(coefficient)¦\(d)⟧y_{1} ≡ ⟦\(rhs)¦\(d)⟧ ⇒ \(coefficient/d)y_{1} ≡ \(rhs/d)",mod:modulus)
+        out.write("(\(coefficient/d))^{−1} ≡ \(inv), \(coefficient/d) · \(inv) = \(Natural(coefficient/d)*Natural(inv)) ≡ 1",mod:modulus,work:[(coefficient/d,inv)])
+        out.write("y_{1} ≡ \(rhs/d) · (\(coefficient/d))^{−1} ≡ \(rhs/d) · \(inv) = \(Natural(rhs/d)*Natural(inv)) ≡ \(y)",mod:modulus,work:[(rhs/d,inv)])
+        let candidates = (0..<d).map { y + modulus * $0 }
+        out.write("y_{1} = \(y) + \(modulus)t ⇒ y_{1} mod \(order) ∈ {" + candidates.map(String.init).joined(separator:", ") + "}")
+        var log: UInt64?
+        for candidate in candidates {
+            let value = try out.power(a,candidate,q,check:check)
+            out.write("\(a)^{\(candidate)} ≡ \(value)" + (value == 2 ? "" : " ≢ 2"),mod:q)
+            if value == 2 {
+                log = candidate
+                break
+            }
+        }
+        guard let log else { throw NumberTheoryError.invariant }
+        out.write("y_{1} ≡ \(log)",mod:order,reason:"Так как a — первообразный корень, индекс 2 единственен по модулю q − 1.")
+        let total = Mod64.multiply(power,log,order)
+        out.write("x + δ ≡ \(power)y_{1} ≡ \(power) · \(log) ≡ \(total)",mod:order,work:[(power,log)])
+        return total
+    }
+}

@@ -11,6 +11,7 @@ struct CourseSolutionView:View {
         case .polynomialInverse(let s):CoursePolynomialInverseSolution(s:s)
         case .order(let s):CourseOrderSolution(s:s)
         case .tonelli(let s):CourseTonelliSolution(s:s)
+        case .exam(let s): ExamWrittenSolution(solution:s)
         }
     }
 }
@@ -215,5 +216,152 @@ private struct CourseOrderLine: View {
         case .congruence(let modulus,let unequal): .congruence(String(modulus),unequal:unequal)
         case .fraction(let a,let b): .fraction(a,b)
         }
+    }
+}
+
+
+private struct ExamWrittenSolution: View {
+    let solution: ExamSolution
+    var body: some View {
+        ForEach(solution.lines.indices, id: \.self) { index in
+            let line = solution.lines[index]
+            if line.isSystem {
+                ReferencePaperSystemView(rows: line.text.split(separator:"\n").map {
+                    paperAtoms(atoms(for:ExamLine(text:String($0),modulus:line.modulus)))
+                },identifier:index == solution.lines.firstIndex(where:{ $0.isSystem }) ? "examSystem" : "examReducedSystem")
+            } else if let modulus = line.modulus, !line.matrices.isEmpty {
+                ExamMatrixChain(matrices:line.matrices,modulus:modulus,identifier:"examMatrix_\(index)")
+            } else {
+                writtenLine(line,index:index)
+            }
+        }
+    }
+
+    private func writtenLine(_ line: ExamLine, index: Int) -> some View {
+        let atoms = atoms(for:line)
+        let works = line.products.reduce(into: [Int: StudyWork]()) { links, product in
+            let expression = "\(product.a) · \(product.b)"
+            if let position = atoms.indices.first(where:{ links[$0] == nil && atoms[$0].spoken == expression }) {
+                links[position] = .product(String(product.a),String(product.b),String(product.modulus))
+            }
+        }
+        return Group {
+            if works.isEmpty && line.reason.isEmpty {
+                ReferencePaperFormulaView(formula:paperAtoms(atoms),identifier:"examLine_\(index)")
+            } else {
+                StudyLine(id:"examLine_\(index)",atoms:atoms,reason:StudyReason(title:"Обоснование перехода",
+                    text:line.reason.isEmpty ? "Таблица ↗ показывает вычисление произведения по указанному модулю." : line.reason),
+                    works:works,singleRow:true)
+            }
+        }
+    }
+
+    private func paperAtoms(_ atoms: [StudentMathAtom]) -> [ReferenceAtom] {
+        atoms.map { atom in
+            switch atom {
+            case .congruence(let m,let unequal): ReferenceAtom(kind:"congruence",a:m,b:unequal ? "≢" : "≡",c:"")
+            case .fraction(let a,let b): ReferenceAtom(kind:"fraction",a:a,b:b,c:"")
+            case .symbol(let a,let b): ReferenceAtom(kind:"symbol",a:a,b:b,c:"")
+            default: ReferenceAtom(kind:"text",a:atom.spoken,b:"",c:"")
+            }
+        }
+    }
+
+    private func atoms(for line: ExamLine) -> [StudentMathAtom] {
+        var atoms: [StudentMathAtom] = []
+        var fragment = ""
+        func flush() {
+            let text = fragment.trimmingCharacters(in:.whitespaces)
+            if !text.isEmpty { atoms.append(.rich(text)) }
+            fragment = ""
+        }
+        let expressions = line.products.map{"\($0.a) · \($0.b)"}
+        var index = line.text.startIndex
+        while index < line.text.endIndex {
+            let char = line.text[index]
+            if char == "⟦", let closing = line.text[index...].firstIndex(of:"⟧") {
+                let contents = line.text[line.text.index(after:index)..<closing].split(separator:"¦",maxSplits:1)
+                if contents.count == 2 {
+                    flush()
+                    index = line.text.index(after:closing)
+                    let jacobi = line.text[index...].hasPrefix("_{J}")
+                    atoms.append(jacobi ? .symbol(String(contents[0]),String(contents[1])) : .fraction(String(contents[0]),String(contents[1])))
+                    if jacobi {
+                        atoms.append(.rich("_{J}"))
+                        index = line.text.index(index,offsetBy:"_{J}".count)
+                    }
+                    continue
+                }
+            }
+            if let modulus = line.modulus, char == "≡" || char == "≢" {
+                flush(); atoms.append(.congruence(String(modulus),unequal:char=="≢"))
+            } else if let expression = expressions.first(where: {
+                guard line.text[index...].hasPrefix($0),
+                      index == line.text.startIndex || !line.text[line.text.index(before:index)].isNumber else { return false }
+                let end = line.text.index(index,offsetBy:$0.count)
+                return end == line.text.endIndex || !line.text[end].isNumber
+            }) {
+                flush(); atoms.append(.rich(expression))
+                index = line.text.index(index,offsetBy:expression.count)
+                continue
+            } else { fragment.append(char) }
+            index = line.text.index(after:index)
+        }
+        flush()
+        return atoms
+    }
+}
+private struct ExamMatrixChain: View {
+    let matrices: [ExamMatrix]
+    let modulus: UInt64
+    let identifier: String
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:4) {
+            DefinitionMathText(text:"mod \(modulus)",size:AppStyle.referenceFontSize*0.68)
+            ScrollView(.horizontal) {
+                HStack(spacing:8) {
+                    ForEach(matrices.indices,id:\.self) { index in
+                        let step = matrices[index]
+                        if !step.operation.isEmpty {
+                            VStack(spacing:0) {
+                                DefinitionMathText(text:step.operation,size:AppStyle.referenceFontSize*0.72)
+                                DefinitionMathText(text:step.implies ? "⇒" : "→")
+                            }
+                            .accessibilityIdentifier("\(identifier)_operation_\(index)")
+                        }
+                        matrix(step.rows,index:index)
+                    }
+                }
+                .fixedSize(horizontal:true,vertical:false)
+                .padding(.vertical,4)
+            }
+            .scrollIndicators(.visible)
+            .accessibilityIdentifier(identifier)
+        }
+        .frame(maxWidth:.infinity,alignment:.leading)
+    }
+
+    private func matrix(_ rows: [[String]], index: Int) -> some View {
+        Grid(alignment:.trailing,horizontalSpacing:12,verticalSpacing:0) {
+            ForEach(rows.indices,id:\.self) { row in
+                GridRow {
+                    ForEach(rows[row].dropLast().indices,id:\.self) { column in
+                        DefinitionMathText(text:rows[row][column])
+                    }
+                    DefinitionMathText(text:rows[row].last ?? "")
+                        .padding(.leading,9)
+                        .background(alignment:.leading) { Rectangle().frame(width:1) }
+                }
+            }
+        }
+        .fixedSize()
+        .padding(.horizontal,13)
+        .padding(.vertical,4)
+        .overlay(alignment:.leading) { MatrixBracket(right:false).stroke(lineWidth:1.3).frame(width:8) }
+        .overlay(alignment:.trailing) { MatrixBracket(right:true).stroke(lineWidth:1.3).frame(width:8) }
+        .accessibilityElement(children:.ignore)
+        .accessibilityLabel(rows.map { $0.joined(separator:", ") }.joined(separator:"; "))
+        .accessibilityIdentifier("\(identifier)_state_\(index)")
     }
 }

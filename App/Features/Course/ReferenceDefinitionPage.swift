@@ -14,7 +14,7 @@ struct ReferenceDefinitionPage: View {
                             .accessibilityIdentifier("referenceTitle")
                     }
                     ForEach(definition.blocks.indices, id: \.self) { index in
-                        DefinitionBlockView(block: definition.blocks[index])
+                        DefinitionBlockView(block: definition.blocks[index],identifier:"definitionBlock_\(index)")
                     }
                 } else {
                     // Supporting articles are not presented as verbatim lecture quotations.
@@ -52,12 +52,16 @@ struct DefinitionMathText: View {
 }
 private struct DefinitionBlockView: View {
     let block: ReferenceDefinitionBlock
+    let identifier: String
     var body: some View {
-        #if os(watchOS)
-        writtenBlock.courseMathRow().accessibilityIdentifier("definitionBlockScroll")
-        #else
-        writtenBlock
-        #endif
+        if block.kind == "text" {
+            writtenBlock.courseMathRow()
+        } else {
+            ScrollView(.horizontal) {
+                writtenBlock.fixedSize(horizontal:true,vertical:false).padding(.vertical,4)
+            }.scrollIndicators(.visible).frame(maxWidth:.infinity,alignment:.leading)
+                .accessibilityIdentifier(identifier+"_scroll")
+        }
     }
     @ViewBuilder private var writtenBlock: some View {
         switch block.kind {
@@ -101,7 +105,7 @@ private struct DefinitionBlockView: View {
                 }
             }
             #endif
-        default: DefinitionFormula(atoms: block.atoms)
+        default: DefinitionFormula(atoms: block.atoms, identifier:identifier)
         }
     }
     private var setContents: some View {
@@ -133,6 +137,31 @@ private struct DefinitionBlockView: View {
             .accessibilityIdentifier(block.bracket == "brace" ? "definitionSystem" : "definitionCases")
     }
 }
+struct ReferencePaperSystemView: View {
+    let rows: [[ReferenceAtom]]
+    let identifier: String
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            VStack(alignment:.leading,spacing:4) {
+                ForEach(rows.indices,id:\.self) { index in
+                    DefinitionFormula(atoms:rows[index],identifier:"\(identifier)_row_\(index)")
+                }
+            }
+            .fixedSize(horizontal:true,vertical:false)
+            .padding(.leading,19)
+            .padding(.vertical,4)
+            .background(alignment:.leading) {
+                DefinitionBracket(curly:true).stroke(AppStyle.paperInk,lineWidth:1.3).frame(width:12)
+                    .accessibilityHidden(true)
+            }
+        }
+        .scrollIndicators(.visible)
+        .frame(maxWidth:.infinity,alignment:.leading)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
 /// Stretchable brackets; the multi-line alternatives in the notes use a square bracket.
 private struct DefinitionBracket: Shape {
     let curly: Bool
@@ -154,8 +183,9 @@ private struct DefinitionBracket: Shape {
 }
 struct DefinitionFormula: View {
     let atoms: [ReferenceAtom]
-    var wraps = true
+    var wraps = false
     var size: CGFloat = AppStyle.referenceFontSize
+    var identifier = "definitionFormula"
     var body: some View {
         #if os(watchOS)
         HStack(alignment: .definitionMathAxis, spacing: 5) { cells }.fixedSize(horizontal: true, vertical: false)
@@ -170,6 +200,7 @@ struct DefinitionFormula: View {
     @ViewBuilder private var cells: some View {
         ForEach(atoms.indices, id: \.self) { index in
             DefinitionAtom(atom: atoms[index], size: size)
+                .accessibilityIdentifier(identifier+"_part_\(index)")
         }
     }
 }
@@ -198,6 +229,14 @@ private struct DefinitionAtom: View {
                 }.fixedSize(horizontal: true, vertical: false)
                 if atom.kind == "symbol" { Text(")").font(.system(size: size*2, design: .serif)) }
             }
+            .accessibilityElement(children:.ignore)
+            .accessibilityLabel(atom.kind == "symbol" ? "Символ \(atom.a) по \(atom.b)" : "\(atom.a), делённое на \(atom.b)")
+        case "fractionPower":
+            HStack(alignment:.top,spacing:1) {
+                DefinitionMathText(text:atom.a,size:size).padding(.top,size*0.65)
+                DefinitionAtom(atom:ReferenceAtom(kind:"fraction",a:atom.b,b:atom.c,c:""),size:size*0.62)
+                    .padding(.bottom,size*0.65)
+            }.fixedSize()
         case "underProduct":
             VStack(spacing: 1) {
                 DefinitionAtom(atom: ReferenceAtom(kind: "product", a: atom.a, b: atom.b, c: atom.c), size: size)
@@ -218,6 +257,8 @@ private struct DefinitionAtom: View {
                 DefinitionMathText(text: atom.a, size: size*0.62)
                 Text(atom.b.isEmpty ? "≡" : atom.b).font(.system(size: size, design: .serif))
             }.fixedSize().padding(.bottom, 6)
+                .accessibilityElement(children:.ignore)
+                .accessibilityLabel("\(atom.b == "≢" ? "Не сравнимо" : "Сравнимо") по модулю \(atom.a)")
         case "operator":
             VStack(spacing: 0) {
                 DefinitionMathText(text: atom.a, size: size)

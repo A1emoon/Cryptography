@@ -9,7 +9,7 @@ final class CipollaUITests: XCTestCase {
         XCTAssertTrue(e.isHittable, id)
     }
     @MainActor private func open(_ app: XCUIApplication) {
-        app.launch(); scroll(app,"task_cipolla"); find(app,"task_cipolla").tap()
+        app.launch(); scroll(app,"Архив задач"); find(app,"Архив задач").tap(); scroll(app,"task_cipolla"); find(app,"task_cipolla").tap()
         XCTAssertTrue(find(app,"cipollaAnswer").waitForExistence(timeout: 10))
     }
     @MainActor private func capture(_ name: String) {

@@ -88,7 +88,7 @@ private struct CipollaInputView: View {
                         Button("Нулевой корень") { a = "0"; p = "109"; delta = "" }
                     }
                     Button {
-                        focused = nil; model.a = a; model.p = p; model.delta = delta; model.solve(); dismiss()
+                        focused = nil; model.a = a; model.p = p; model.delta = delta; model.hasSubmittedCondition = true; model.solve(); dismiss()
                     } label: { Text("Решить").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 8) }
                         .buttonStyle(.borderedProminent).controlSize(.large).accessibilityIdentifier("cipollaSolve")
                 }.padding(AppStyle.contentPadding)
@@ -99,7 +99,7 @@ private struct CipollaInputView: View {
                     ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Готово") { focused = nil } }
                 }
         }.keyboardType(.numbersAndPunctuation).textInputAutocapitalization(.never).autocorrectionDisabled()
-            .presentationDetents([.large]).onAppear { a = model.a; p = model.p; delta = model.delta }
+            .presentationDetents([.large]).onAppear { if model.hasSubmittedCondition { a = model.a; p = model.p; delta = model.delta } }
     }
     private func field(_ title: String, id: String, text: Binding<String>, placeholder: String = "") -> some View {
         VStack(alignment: .leading, spacing: 10) {

@@ -6,6 +6,7 @@ import PDFKit
 extension ReferenceAtom {
     var student:StudentMathAtom {
         switch kind{
+        case "congruence":.congruence(a,unequal:b == "≢")
         case "power":.power(a,b)
         case "fraction":.fraction(a,b)
         case "fractionPower":.fractionPower(a,b,c)
@@ -19,10 +20,10 @@ struct ReferenceLibraryView: View {
     @State private var query = ""
     @State private var section: String?
     @State private var sources = false
-    @State private var supportExpanded = false
+    @State private var archiveExpanded = false
     private let library = CourseLibrary.shared
     private var result: [ReferenceEntry] { library.search(query, kind: kind, section: section) }
-    private var sections: [String] { Array(Set(library.entries.filter { $0.kind == kind && $0.tier != .support }.map(\.section))).sorted() }
+    private var sections: [String] { Array(Set(library.entries.filter { $0.kind == kind }.map(\.section))).sorted() }
     var body: some View {
         ReferenceLibraryNavigation {
             List {
@@ -36,33 +37,24 @@ struct ReferenceLibraryView: View {
                 }
                 #endif
                 if result.isEmpty { ContentUnavailableView.search(text: query) }
-                let required = result.filter { $0.tier == .required }
-                if !required.isEmpty {
-                    Section(AppStyle.isWatch ? "" : (kind == .definition ? "Определения из конспектов" : "Основной список")) {
-                        ForEach(required) { entry in ReferenceCatalogRow(entry: entry) }
-                    }.accessibilityElement(children:.contain).accessibilityIdentifier("requiredReferences")
+                let current = result.filter { !$0.isArchived }
+                if !current.isEmpty {
+                    Section("Контрольная работа 2") {
+                        ForEach(current) { entry in ReferenceCatalogRow(entry:entry) }
+                    }
                 }
-                let additional = result.filter { $0.tier == .additional }
-                if !additional.isEmpty {
-                    Section("Другие утверждения из конспектов") {
-                        ForEach(additional) { entry in ReferenceCatalogRow(entry: entry) }
-                    }.accessibilityElement(children:.contain).accessibilityIdentifier("additionalReferences")
-                }
-                let support = result.filter { $0.tier == .support }
-                if !support.isEmpty {
-                    Section {
-                        #if os(watchOS)
-                        Button { supportExpanded.toggle() } label: {
-                            Label("Справочные пояснения · \(support.count)", systemImage: "info.circle").font(.subheadline)
+                let archived = result.filter(\.isArchived)
+                if !archived.isEmpty {
+                    if query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                        Section {
+                            CourseDisclosureGroup(isExpanded:$archiveExpanded) {
+                                ForEach(archived) { entry in ReferenceCatalogRow(entry:entry) }
+                            } label: { Label("Архив",systemImage:"archivebox").accessibilityIdentifier("referenceArchive") }
                         }
-                        if supportExpanded || !query.isEmpty { ForEach(support) { entry in ReferenceCatalogRow(entry: entry) } }
-                        #else
-                        CourseDisclosureGroup(isExpanded: Binding(get: { supportExpanded || !query.isEmpty }, set: { supportExpanded = $0 })) {
-                            ForEach(support) { entry in ReferenceCatalogRow(entry: entry) }
-                        } label: {
-                            Label("Справочные пояснения · \(support.count)", systemImage: "info.circle").font(.subheadline)
-                        }.accessibilityElement(children:.contain)
-                        #endif
+                    } else {
+                        Section("Архив") {
+                            ForEach(archived) { entry in ReferenceCatalogRow(entry:entry) }
+                        }
                     }
                 }
                 #if os(watchOS)
@@ -92,9 +84,12 @@ private struct ReferenceCatalogRow: View {
     let entry: ReferenceEntry
     var body: some View {
         NavigationLink { ReferenceArticleView(entry: entry) } label: {
-            Text(entry.title).font(.body.weight(.medium)).foregroundStyle(AppStyle.catalogText)
-                .fixedSize(horizontal: false, vertical: true).padding(.vertical, 4)
-        }.accessibilityLabel(entry.title).accessibilityIdentifier("reference_" + entry.id)
+            VStack(alignment:.leading,spacing:4) {
+                Text(entry.title).font(.body.weight(.medium)).foregroundStyle(AppStyle.catalogText)
+                    .fixedSize(horizontal:false,vertical:true)
+                if entry.isArchived { Text("Архив").font(.caption2).foregroundStyle(.secondary) }
+            }.padding(.vertical,4)
+        }.accessibilityLabel(entry.isArchived ? entry.title+", архив" : entry.title).accessibilityIdentifier("reference_" + entry.id)
             .listRowBackground(AppStyle.paper.clipShape(RoundedRectangle(cornerRadius: AppStyle.isWatch ? 18 : 0)))
     }
 }
@@ -149,7 +144,7 @@ struct ReferenceWrittenProofView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("Доказательство.").font(.system(.headline, design: .serif)).accessibilityIdentifier("referenceProof")
                     ForEach(proof.lines.indices, id: \.self) { i in
-                        ReferencePaperFormulaView(formula: proof.lines[i])
+                        ReferencePaperFormulaView(formula: proof.lines[i], identifier: "theoremLine_\(i)")
                     }
                 }.accessibilityElement(children: .contain).accessibilityIdentifier("referenceProofBody")
                 Text("Ч. т. д.").font(.system(.title3, design: .serif))
@@ -161,7 +156,7 @@ struct ReferenceWrittenProofView: View {
     private func section(_ title: String, formulas: [[ReferenceAtom]], id: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.system(.headline, design: .serif))
-            ForEach(formulas.indices, id: \.self) { i in ReferencePaperFormulaView(formula: formulas[i]) }
+            ForEach(formulas.indices, id: \.self) { i in ReferencePaperFormulaView(formula: formulas[i], identifier: id+"_\(i)") }
         }.accessibilityElement(children: .contain).accessibilityIdentifier(id)
     }
 }
@@ -321,7 +316,7 @@ private struct ReferenceSourcesView:View{
         NavigationStack{
             List{
                 Section{Text("Приоритет отдан PDF. Фотографии используются для дополнений и примеров. Исходные файлы включены в приложение и открываются без интернета.").font(.callout)}
-                ForEach(["Основной источник","Пример и дополнение"],id:\.self){role in
+                ForEach(["Контрольная работа 2","Основной источник","Пример и дополнение"],id:\.self){role in
                     Section(role){ForEach(CourseLibrary.shared.sources.filter{$0.role==role}){s in
                         Button{source=ReferenceSourceSelection(file:s.id,pages:nil)}label:{VStack(alignment:.leading,spacing:6){Label(s.title,systemImage:s.path.hasSuffix("pdf") ? "doc.richtext" : "photo");if let notice=s.notice{Text(notice).font(.caption).foregroundStyle(.secondary)}}}
                     }}

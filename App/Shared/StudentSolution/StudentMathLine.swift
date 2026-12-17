@@ -28,9 +28,10 @@ struct StudentFraction: View {
     var small = false
     var body: some View {
         VStack(spacing: 3) {
-            Text(numerator)
+            let size: CGFloat = small ? 12 : 20
+            Text(ReferenceMathTypesetting.format(AttributedString(numerator),text:numerator,baseSize:size))
             Rectangle().frame(height: 0.8)
-            Text(denominator)
+            Text(ReferenceMathTypesetting.format(AttributedString(denominator),text:denominator,baseSize:size))
         }.font(.system(small ? .caption : .title3, design: .serif))
             .monospacedDigit().fixedSize().padding(.horizontal, 2).padding(.vertical, 3)
     }
@@ -43,7 +44,11 @@ private struct StudentMathToken: View {
     @ViewBuilder private var mathematicalText: some View {
         switch atom {
         case .congruence(let m, let unequal):
-            VStack(spacing: -2) { Text(m).font(.system(size: 11, design: .serif)); Text(unequal ? "≢" : "≡").font(AppStyle.math) }.padding(.bottom, 11)
+            let modulus=ReferenceMathTypesetting.expandedScripts(m)
+            VStack(spacing: -2) {
+                Text(ReferenceMathTypesetting.format(AttributedString(modulus),text:modulus,baseSize:11)).font(.system(size:11,design:.serif))
+                Text(unequal ? "≢" : "≡").font(AppStyle.math)
+            }.padding(.bottom, 11)
         case .text(let text): MathText(text: text)
         case .rich(let text): ReferenceMathText(text:text)
         case .floorFraction(let a,let b): FloorFractionView(numerator:a,denominator:b)

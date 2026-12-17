@@ -2,9 +2,17 @@ import SwiftUI
 
 enum CourseTask: String, CaseIterable, Sendable, Identifiable {
     case inverse, order, tonelli, doubling, division, modularDivision, polynomial
+    case dixon, adleman, triplePoint, eulerJacobi
+    static let exam: [Self] = [.dixon, .adleman, .triplePoint, .eulerJacobi]
+    static var archived: [Self] { allCases.filter { !exam.contains($0) } }
+
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .dixon: "Алгоритм Диксона"
+        case .adleman: "Алгоритм Адлемана"
+        case .triplePoint: "Утроение точки"
+        case .eulerJacobi: "Свидетель Эйлера–Якоби"
         case .inverse: "Обращение по модулю"
         case .order: "Мультипликативный порядок"
         case .tonelli: "Тонелли–Шенкс"
@@ -16,6 +24,10 @@ enum CourseTask: String, CaseIterable, Sendable, Identifiable {
     }
     var formula: String {
         switch self {
+        case .dixon: "m = p₁ · … · pₖ"
+        case .adleman: "aˣ ≡ b (mod q)"
+        case .triplePoint: "3A = 2A + A"
+        case .eulerJacobi: "a⁽ᵐ⁻¹⁾ᐟ² ≡ (a/m)ⱼ"
         case .inverse: "a⁻¹ mod m; A(α)⁻¹ mod (M(α), p)"
         case .order: "Pₘ(a) = min{t ≥ 1 : aᵗ ≡ 1}"
         case .tonelli: "x² ≡ a или x³ ≡ a (mod p)"
@@ -27,6 +39,10 @@ enum CourseTask: String, CaseIterable, Sendable, Identifiable {
     }
     var subtitle: String {
         switch self {
+        case .dixon: "Факторизация через сравнение квадратов"
+        case .adleman: "Показательное сравнение через факторную базу"
+        case .triplePoint: "Касательная и секущая на эллиптической кривой"
+        case .eulerJacobi: "Проверка основания для нечётного модуля"
         case .inverse: "Числа и многочлены · нечётный модуль по умолчанию"
         case .order: "Составной модуль · разложение и НОК"
         case .tonelli: "Квадратные и кубические корни по простому модулю"
@@ -38,6 +54,10 @@ enum CourseTask: String, CaseIterable, Sendable, Identifiable {
     }
     var example: String {
         switch self {
+        case .dixon: "5083 = 13 · 17 · 23"
+        case .adleman: "37ˣ ≡ 47 (mod 59) → x ≡ 31 (mod 58)"
+        case .triplePoint: "A = (10, 1) → 3A = (4, 2) по 11"
+        case .eulerJacobi: "17 — свидетель составности 123"
         case .inverse: "129⁻¹ mod 257 = 2"
         case .order: "P₁₀₀₀(23) = 100"
         case .tonelli: "x³ ≡ 13 (mod 163) → 19, 20, 124"
@@ -49,6 +69,10 @@ enum CourseTask: String, CaseIterable, Sendable, Identifiable {
     }
     var symbol: String {
         switch self {
+        case .dixon: "square.split.2x2"
+        case .adleman: "function"
+        case .triplePoint: "point.topleft.down.to.point.bottomright.curvepath"
+        case .eulerJacobi: "checkmark.shield"
         case .inverse: "arrow.triangle.2.circlepath"
         case .order: "repeat"
         case .tonelli: "x.squareroot"
@@ -60,6 +84,10 @@ enum CourseTask: String, CaseIterable, Sendable, Identifiable {
     }
     var referenceIDs: [String] {
         switch self {
+        case .dixon: ["dixon-method", "smooth-number", "legendre-factor"]
+        case .adleman: ["adleman-method", "factor-base"]
+        case .triplePoint: ["elliptic-curve", "elliptic-addition"]
+        case .eulerJacobi: ["euler-jacobi-witness"]
         case .inverse: ["inverse-exists","binary-invariant","polynomial-binary","polynomial-inverse-exists","inverse-lift"]
         case .order: ["order-divisibility","order-test","order-prime-power","order-growth","order-crt"]
         case .tonelli: ["residue-criterion","power-coprime","tonelli","unity-roots"]
@@ -72,7 +100,11 @@ enum CourseTask: String, CaseIterable, Sendable, Identifiable {
     var initial: CourseInputs {
         var i=CourseInputs()
         switch self {
-        case .inverse: i.a="129";i.m="257"
+        case .dixon: i.m="5083"
+        case .adleman: i.a="37";i.b="47";i.p="59"
+        case .triplePoint: i.a="3";i.b="5";i.x="10";i.y="1";i.p="11"
+        case .eulerJacobi: i.a="17";i.m="123"
+        case .inverse: i.a="129";i.m="257";i.p="7";i.polyA="1,0,4,2";i.polyM="1,0,2,0,3"
         case .order: i.a="23";i.m="1000"
         case .tonelli: i.a="13";i.p="163";i.degree=3
         case .doubling: i.a="78";i.b="96";i.m="273"
@@ -84,6 +116,10 @@ enum CourseTask: String, CaseIterable, Sendable, Identifiable {
     }
     func solve(_ i: CourseInputs, check: () throws -> Void) throws -> CourseResult {
         switch self {
+        case .dixon: return .exam(try ExamAlgorithms.dixon(i.m,bound:i.factors,bases:i.u,check:check))
+        case .adleman: return .exam(try ExamAlgorithms.adleman(a:i.a,b:i.b,q:i.p,bound:i.factors,check:check))
+        case .triplePoint: return .exam(try ExamAlgorithms.triple(a:i.a,b:i.b,x:i.x,y:i.y,p:i.p,check:check))
+        case .eulerJacobi: return .exam(try ExamAlgorithms.witness(a:i.a,modulus:i.m,check:check))
         case .doubling: return .doubling(try DoublingSolver.solve(a:i.a,b:i.b,modulus:i.m,checkCancellation:check))
         case .division: return .division(try BinaryDivisionSolver.solve(a:i.a,b:i.b,checkCancellation:check))
         case .inverse:
@@ -97,17 +133,19 @@ enum CourseTask: String, CaseIterable, Sendable, Identifiable {
     }
 }
 struct CourseInputs: Sendable {
-    var a="", b="", m="", p="7", u=""
-    var polyA="1,0,4,2",polyM="1,0,2,0,3"
+    var a="", b="", m="", p="", u="", x="", y=""
+    var polyA="",polyM=""
     var polynomials=false, degree=3, factors=""
     var method=ModularMethod.automatic
     var polyMethod=PolynomialInverseMethod.binary
 }
 enum CourseResult: Sendable {
+    case exam(ExamSolution)
     case doubling(DoublingSolution),division(BinaryDivisionSolution),modular(ModularSolution),polynomial(PolynomialSolution)
     case polynomialInverse(PolynomialInverseSolution),order(OrderSolution),tonelli(TonelliSolution)
     var answer: String {
         switch self {
+        case .exam(let s): s.answer
         case .doubling(let s): s.answer.description
         case .division(let s): s.identity
         case .modular(let s): s.result?.description ?? "Не определено"
@@ -125,10 +163,12 @@ enum CourseResult: Sendable {
     @Published private(set) var error: String?
     @Published private(set) var calculating=false
     @Published private(set) var generation=UUID()
+    private(set) var hasSubmittedCondition: Bool
+    var editableInputs: CourseInputs { hasSubmittedCondition ? inputs : CourseInputs() }
     private var worker: Task<CourseResult,Error>?
-    init(_ kind: CourseTask, inputs: CourseInputs? = nil) { self.kind=kind;self.inputs=inputs ?? kind.initial }
+    init(_ kind: CourseTask, inputs: CourseInputs? = nil) { self.kind=kind;self.inputs=inputs ?? kind.initial;self.hasSubmittedCondition=inputs != nil }
     func solve(_ inputs: CourseInputs? = nil) {
-        cancel();if let inputs {self.inputs=inputs};result=nil;error=nil;calculating=true
+        cancel();if let inputs {self.inputs=inputs;hasSubmittedCondition=true};result=nil;error=nil;calculating=true
         let id=generation,i=self.inputs,kind=self.kind
         let task=Task.detached(priority:.userInitiated) {try kind.solve(i,check:{try Task.checkCancellation()})}
         worker=task

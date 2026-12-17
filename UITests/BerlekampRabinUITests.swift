@@ -12,7 +12,7 @@ final class BerlekampRabinUITests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: 5), id)
     }
     @MainActor private func open(_ app: XCUIApplication) {
-        app.launch(); scroll(app, "task_rabin"); find(app,"task_rabin").tap()
+        app.launch(); scroll(app,"Архив задач"); find(app,"Архив задач").tap(); scroll(app, "task_rabin"); find(app,"task_rabin").tap()
         XCTAssertTrue(find(app,"rabinAnswerValue").waitForExistence(timeout: 10))
     }
     @MainActor private func capture(_ name: String) {

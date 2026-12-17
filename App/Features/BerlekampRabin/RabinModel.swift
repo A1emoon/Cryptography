@@ -2,6 +2,7 @@ import SwiftUI
 
 @MainActor
 final class RabinModel: ObservableObject {
+    var hasSubmittedCondition = false
     @Published private(set) var coefficients = "1, 3, 2, 1"
     @Published private(set) var q = "7"
     @Published private(set) var solution: RabinSolution?
@@ -14,8 +15,8 @@ final class RabinModel: ObservableObject {
     }
     func solve(coefficients: String? = nil, q: String? = nil) {
         cancel()
-        if let coefficients { self.coefficients = coefficients }
-        if let q { self.q = q }
+        if let coefficients { hasSubmittedCondition = true; self.coefficients = coefficients }
+        if let q { hasSubmittedCondition = true; self.q = q }
         solution = nil; error = nil; isCalculating = true
         let id = calculationID, f = self.coefficients, p = self.q
         let task = Task.detached(priority: .userInitiated) {

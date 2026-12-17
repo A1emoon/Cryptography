@@ -43,6 +43,7 @@ struct CourseTaskView:View {
         case .order(let s):s.order == nil ? "При НОД(a,m) ≠ 1 никакая положительная степень a не может равняться 1 по m: общий делитель делил бы 1." : "Порядок — наименьший положительный показатель, а не просто любой показатель с результатом 1. Минимальность обоснована проверками по простым делителям и НОК локальных порядков."
         case .polynomialInverse(let s):s.inverse == nil ? "НОД(A,M) не равен 1. Обратного класса многочлена нет." : "Ответ — единственный представитель обратного класса степени меньше степени M. Проверка умножением даёт остаток 1."
         case .modular(let s):s.result == nil ? "Обращаемое число не взаимно просто с модулем. Дробь через обратный элемент не определена; существование решений линейного сравнения проверяется отдельно." : "Выбран наименьший неотрицательный остаток. Сравнение задаёт все целые числа, отличающиеся от него на кратное модуля."
+        case .exam: "Итог следует из последних строк решения."
         case .division:"Используем евклидов остаток: 0 ≤ r < |b|. Записанное равенство восстанавливает исходное делимое для любых знаков входов."
         default:"Это остаток исходного произведения. Промежуточные приведения по модулю не меняют его класс. Все вычисления сохранены в записи и вспомогательных окнах."
         }
@@ -70,6 +71,7 @@ private struct CourseInputView:View {
                     }
                     fields
                     Menu("Примеры из конспектов"){examples}.accessibilityIdentifier("courseExamples")
+                    if !CourseTask.exam.contains(kind) {
                     DisclosureGroup("Дополнительные параметры"){
                         VStack(alignment:.leading,spacing:16){
                             if kind == .order {
@@ -84,6 +86,7 @@ private struct CourseInputView:View {
                             }else{MathExplainedText(text:"Знаки чисел и нулевые значения учитываются автоматически. Все промежуточные вычисления доступны по ссылкам в решении.")}
                         }.padding(.vertical,12)
                     }
+                    }
                     if kind == .order || kind == .tonelli || (kind == .inverse && i.polynomials){
                         Text("Точная проверка простоты и факторизация: модуль не больше 2⁶⁴ − 1. Входное число a и коэффициенты могут иметь произвольную длину. Долгий расчёт можно отменить.").font(.footnote).foregroundStyle(.secondary)
                     }
@@ -92,10 +95,14 @@ private struct CourseInputView:View {
             }.background(AppStyle.background).navigationTitle("Условие").navigationBarTitleDisplayMode(.inline)
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("Отмена"){dismiss()}.accessibilityIdentifier("closeCourseInput")};ToolbarItemGroup(placement:.keyboard){Spacer();Button("Готово"){focused=nil}}}
         }.presentationDetents([.large]).keyboardType(.numbersAndPunctuation).textInputAutocapitalization(.never).autocorrectionDisabled()
-            .onAppear{i=model.inputs}
+            .onAppear{i=model.editableInputs}
     }
     private var definitions:String{
         switch kind{
+        case .dixon: "m — факторизуемое число. Если в условии даны aᵢ с гладкими квадратами, перечислите их через запятую. Иначе приложение подберёт пары само."
+        case .adleman: "q — простой модуль, a — первообразный корень, b — ненулевой остаток."
+        case .triplePoint: "a и b — коэффициенты y² = x³ + ax + b. x и y — координаты точки A. p — простой модуль больше 3."
+        case .eulerJacobi: "a — проверяемое основание, m — нечётный модуль."
         case .inverse:i.polynomials ? "A — обращаемый многочлен, M — многочлен-модуль, p — простой модуль коэффициентов. Векторы вводятся от старшего коэффициента к свободному." : "a — обращаемое число, m — модуль. Для нечётного m используется бинарный метод; остальные методы сохранены."
         case .order:"a — элемент, m — модуль. Требуется НОД(a,m)=1. Разложение m на простые степени определяется автоматически."
         case .tonelli:"a — подкоренное число, p — простой модуль. Ищем все корни выбранной степени."
@@ -106,7 +113,25 @@ private struct CourseInputView:View {
         }
     }
     @ViewBuilder private var fields:some View{
-        if kind == .inverse && i.polynomials{
+        if kind == .dixon {
+            field("m · Факторизуемое число",key:"m",value:$i.m)
+            field("B · Граница базы (необязательно)",key:"factors",value:$i.factors)
+            field("aᵢ · Исходные числа (необязательно)",key:"u",value:$i.u)
+        } else if kind == .adleman {
+            field("a · Первообразный корень",key:"a",value:$i.a)
+            field("b · Правая часть",key:"b",value:$i.b)
+            field("q · Простой модуль",key:"p",value:$i.p)
+            field("B · Граница базы (необязательно)",key:"factors",value:$i.factors)
+        } else if kind == .triplePoint {
+            field("a · Коэффициент при x",key:"a",value:$i.a)
+            field("b · Свободный член",key:"b",value:$i.b)
+            field("x · Координата точки A",key:"x",value:$i.x)
+            field("y · Координата точки A",key:"y",value:$i.y)
+            field("p · Простой модуль",key:"p",value:$i.p)
+        } else if kind == .eulerJacobi {
+            field("a · Основание",key:"a",value:$i.a)
+            field("m · Нечётный модуль",key:"m",value:$i.m)
+        } else if kind == .inverse && i.polynomials {
             field("A(α) · Коэффициенты",key:"polyA",value:$i.polyA)
             field("M(α) · Коэффициенты модуля",key:"polyM",value:$i.polyM)
             field("p · Простой модуль коэффициентов",key:"p",value:$i.p)
@@ -124,6 +149,14 @@ private struct CourseInputView:View {
     }
     @ViewBuilder private var examples:some View{
         Button("Основной пример"){i=kind.initial}
+        if kind == .adleman {
+            Button("Адлеман · 13ˣ ≡ 7 (mod 73)") { i=CourseInputs(); i.a="13"; i.b="7"; i.p="73" }
+        }
+        if kind == .dixon {
+            Button("Диксон · 7081") { i=CourseInputs(); i.m="7081" }
+            Button("Диксон · 35, заданные числа") { i=CourseInputs(); i.m="35"; i.factors="11"; i.u="9, 16" }
+            Button("Диксон · 7493") { i=CourseInputs(); i.m="7493" }
+        }
         if kind == .inverse{
             Button("Многочлен · практика 3"){i=kind.initial;i.polynomials=true}
             Button("113⁻¹ mod 512"){i=kind.initial;i.a="113";i.m="512"}

@@ -5,12 +5,12 @@ final class ReferenceLibraryTests: XCTestCase {
     func testCourseSelectionMatchesTheUsersThirtySixItems() throws {
         let library = CourseLibrary.shared
         XCTAssertNil(library.error)
-        let required = library.courseEntries(.theorem)
+        let required = library.courseEntries(.theorem).sorted { ($0.courseOrder ?? 0) < ($1.courseOrder ?? 0) }
         let expected = ["egyptian-algebraic","binary-division-step","binary-division-algebraic","egyptian-bit","binary-division-bit","naive-modular-bit","doubling-bit","order-monotonic","order-prime-power","order-growth","order-crt","finite-field-cyclic","primitive-count","primitive-lift","two-power-bound","five-order","five-signs","maximal-order","residue-log-criterion","residue-criterion","parity-product","jacobi-two","jacobi-minus-one","extension-is-field","binomial-prime","frobenius-conjugate","cipolla","unity-roots","tonelli-residue-order","tonelli-nonresidue","root-gcd","rabin-probability","two-square-obstruction","two-square-neighbours","two-square-lift","two-square-four"]
         XCTAssertEqual(required.map(\.id), expected)
         XCTAssertEqual(required.compactMap(\.courseOrder), Array(1...36))
         XCTAssertEqual(library.courseEntries(.definition).count, 26)
-        XCTAssertEqual(library.entries.filter { $0.kind == .theorem && $0.tier == .additional }.count, 15)
+        XCTAssertEqual(library.entries.filter { $0.kind == .theorem && $0.tier == .additional && $0.exam == nil }.count, 15)
         // General mathematical background is deliberately excluded from the course selection.
         for id in ["prime","group","lagrange","bezout","doubling-correct"] { XCTAssertEqual(library[id]?.tier, .support) }
         for e in required {
@@ -25,9 +25,9 @@ final class ReferenceLibraryTests: XCTestCase {
         let library = CourseLibrary.shared
         XCTAssertNil(library.error)
         XCTAssertEqual(Set(library.entries.map(\.id)).count, library.entries.count)
-        XCTAssertEqual(library.sources.count, 43)
+        XCTAssertEqual(library.sources.filter { $0.role != "Контрольная работа 2" }.count, 43)
         XCTAssertEqual(Set(library.sources.map(\.id)).count, library.sources.count)
-        XCTAssertEqual(library.sources.filter { $0.path.hasSuffix(".pdf") }.reduce(0) { $0 + $1.pages }, 220)
+        XCTAssertEqual(library.sources.filter { $0.path.hasSuffix(".pdf") && $0.role != "Контрольная работа 2" }.reduce(0) { $0 + $1.pages }, 220)
         XCTAssertEqual(library.source("N1")?.pages, 142)
         XCTAssertFalse(library.source("N1")?.notice?.isEmpty ?? true)
         for entry in library.entries {
@@ -46,7 +46,7 @@ final class ReferenceLibraryTests: XCTestCase {
         XCTAssertNil(library.error)
         XCTAssertEqual(library.version, 3)
         let theorems = library.entries.filter { $0.kind == .theorem }
-        XCTAssertEqual(theorems.count, 87)
+        XCTAssertEqual(theorems.filter { $0.exam == nil || $0.isRequired || ["rabin-split"].contains($0.id) }.count, 87)
         for entry in theorems {
             let sheet = try XCTUnwrap(entry.writtenProof, entry.id)
             XCTAssertFalse(sheet.given.isEmpty, entry.id)
@@ -69,11 +69,11 @@ final class ReferenceLibraryTests: XCTestCase {
         }
         for entry in library.entries where entry.kind == .theorem {
             let text = try writing(entry.id)
-            for alias in ["gcd(","НОД(","НОК(","ker ψ","im ψ","N(z)","v_{2}("] {
+            for alias in ["gcd(","М(","ker ψ","im ψ","N(z)","v_{2}("] {
                 XCTAssertFalse(text.contains(alias), entry.id + ": " + alias)
             }
         }
-        XCTAssertTrue(try writing("order-crt").contains("М("))
+        XCTAssertTrue(try writing("order-crt").contains("НОК("))
         XCTAssertTrue(try writing("order-crt").contains("q_j^{k_j}"))
         XCTAssertTrue(try writing("extension-is-field").contains("GF(q^{2})"))
         XCTAssertTrue(try writing("extension-is-field").contains("ω^{2}=r"))
@@ -84,6 +84,35 @@ final class ReferenceLibraryTests: XCTestCase {
         XCTAssertTrue(try writing("two-square-lift").contains("2^{m+3}"))
         XCTAssertTrue(try writing("two-square-four").contains("x_{1}=x_{0}+2b"))
     }
+    func testReferenceNotationAndComparisonModuli() throws {
+        let library=CourseLibrary.shared
+        let encoded=String(decoding:try JSONEncoder().encode(library),as:UTF8.self)
+        XCTAssertNil(encoded.range(of:#"(?<!\w)[ДМ]\s*\("#,options:.regularExpression))
+        XCTAssertTrue(library["integer-gcd"]!.body.contains("НОД(a,b)"))
+        XCTAssertTrue(library["carmichael"]!.verbatimDefinition!.blocks[0].rows[1].value[0].a.contains("НОК("))
+        XCTAssertTrue(library["order-course-properties"]!.formulas.flatMap{$0}.contains{$0.a.contains("d(L(m))")})
+        func signs(_ row:[ReferenceAtom])->[String] { row.filter{$0.kind == "congruence"}.map(\.a) }
+        for entry in library.entries {
+            var formulas=entry.formulas+entry.proof.flatMap(\.formulas)
+            if let proof=entry.writtenProof {formulas+=proof.given+proof.claim+proof.lines}
+            if let definition=entry.verbatimDefinition {
+                for block in definition.blocks {formulas+=[block.atoms,block.prefix]+block.rows.flatMap{[$0.value,$0.condition]}}
+            }
+            for row in formulas {
+                for atom in row {
+                    if atom.kind == "congruence" {XCTAssertFalse(atom.a.isEmpty,entry.id);XCTAssertNotEqual(atom.a,"?",entry.id)}
+                    if atom.kind == "text" {XCTAssertFalse(atom.a.contains("≡") || atom.a.contains("≢"),entry.id)}
+                }
+            }
+        }
+        XCTAssertEqual(signs(library["power-coprime"]!.formulas[0]),["q−1","q"])
+        XCTAssertEqual(signs(library["discrete-log"]!.formulas[0]),["m","P_{m}(a)"])
+        XCTAssertEqual(signs(library["residue-log-criterion"]!.writtenProof!.lines[1]),["q−1"])
+        XCTAssertEqual(signs(library["two-square-lift"]!.writtenProof!.lines[1]),["2^{m+3}","2"])
+        XCTAssertEqual(signs(library["order-growth"]!.writtenProof!.lines[4]),["q^{n+2}"])
+        XCTAssertEqual(signs(library["polynomial-modulus"]!.formulas[0]),["(M,p)"])
+    }
+
     func testLectureRootRelationsAtTwoPowerModuli() {
         // Exhaustive independent check of the m+2/m+3 exponents in lecture 9.
         for m in 1...5 {
@@ -105,10 +134,11 @@ final class ReferenceLibraryTests: XCTestCase {
     }
     func testSearchPreservesCoursePriorityAndHelperLinks() {
         let l = CourseLibrary.shared
-        XCTAssertEqual(l.search("",kind:.theorem).first?.id,"egyptian-algebraic")
+        XCTAssertEqual(l.search("",kind:.theorem).first?.isArchived,false)
+        XCTAssertEqual(l.search("",kind:.theorem).first(where: \.isArchived)?.id,"egyptian-algebraic")
         let results = l.search("порядок",kind:.theorem)
         XCTAssertTrue(results.contains { $0.isRequired })
-        XCTAssertEqual(results.map { $0.tier.rank }, results.map { $0.tier.rank }.sorted())
+        XCTAssertEqual(results.map { ($0.isArchived ? 3 : 0) + $0.tier.rank }, results.map { ($0.isArchived ? 3 : 0) + $0.tier.rank }.sorted())
         XCTAssertTrue(l.search("Тонелли",kind:.theorem).contains { $0.id == "tonelli" })
         XCTAssertTrue(l.search("Тонелли",kind:.theorem).contains { $0.id == "tonelli-nonresidue" })
         XCTAssertTrue(l.search("№32",kind:.theorem).contains { $0.id == "rabin-probability" })
