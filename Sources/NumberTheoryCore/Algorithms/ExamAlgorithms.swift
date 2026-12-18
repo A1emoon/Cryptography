@@ -172,36 +172,111 @@ enum ExamAlgorithms {
         return a
     }
 
-    static func dixon(_ input: String, bound: String, bases: String, check: () throws -> Void) throws -> ExamSolution {
-        let m = try Mod64.modulus(input)
-        let supplied = try bases.split(whereSeparator: { $0.isWhitespace || ",;".contains($0) }).map {
-            try Mod64.integer(String($0),name:"aᵢ")
+    static func dixon(_ input: String, bound: String, bases: String = "", givenPrimes: String = "",
+                      targetParity: String = "", check: () throws -> Void) throws -> ExamSolution {
+        func entries(_ raw: String) -> [Substring] {
+            raw.split { $0.isWhitespace || ",;()[]{}".contains($0) }
         }
+        let m = try Mod64.modulus(input)
+        let supplied = try entries(bases).map { try Mod64.integer(String($0),name:"aᵢ") }
         guard supplied.count <= 512 else { throw ExamInputError.message("Введите не более 512 чисел aᵢ.") }
+        let explicitBase: [UInt64]?
+        if givenPrimes.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+            explicitBase = nil
+        } else {
+            let tokens = entries(givenPrimes)
+            guard (1...64).contains(tokens.count) else {
+                throw ExamInputError.message("Укажите факторную базу из 1–64 простых чисел.")
+            }
+            var primes: [UInt64] = []
+            var seen: Set<UInt64> = []
+            for token in tokens {
+                guard let prime = UInt64(token), try Prime64.isPrime(prime,check:check), seen.insert(prime).inserted else {
+                    throw ExamInputError.message("Факторная база должна состоять из различных простых чисел.")
+                }
+                primes.append(prime)
+            }
+            explicitBase = primes
+        }
+
+        let target: [UInt64]?
+        if targetParity.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+            target = nil
+        } else {
+            let items = entries(targetParity)
+            let bits = items.count == 1 ? items[0].map(String.init) : items.map(String.init)
+            guard !bits.isEmpty, bits.allSatisfy({ $0 == "0" || $0 == "1" }) else {
+                throw ExamInputError.message("Вектор чётности должен состоять из 0 и 1.")
+            }
+            target = bits.map { $0 == "1" ? 1 : 0 }
+        }
+
         var out = ExamSolution()
         out.write("m = \(m)")
+        let originalPrimes: [UInt64]?
+        if let target {
+            let primes = try explicitBase ?? factorBase(bound,modulus:m,into:&out,check:check)
+            guard target.count == primes.count else {
+                let base = primes.map(String.init).joined(separator:", ")
+                throw ExamInputError.message("Для базы (\(base)) нужно \(primes.count) координат вектора чётности.")
+            }
+            originalPrimes = primes
+        } else {
+            originalPrimes = explicitBase
+        }
         var wrotePairFormulas = false
         func find(_ n: UInt64, candidates: [DecimalInteger], into out: inout ExamSolution) throws -> UInt64? {
-            if n.isMultiple(of:2) { out.write("\(n) = 2 · \(n/2)"); return 2 }
+            if n.isMultiple(of:2) { return 2 }
             if n != m { out.write("m = \(n)") }
-            let primes = try factorBase(bound,modulus:n,into:&out,check:check)
+            let localBase = n == m ? explicitBase : nil
+            let primes: [UInt64]
+            if n == m, let originalPrimes {
+                primes = originalPrimes
+                if localBase != nil {
+                    out.write("F = (" + primes.map(String.init).joined(separator:", ") + ")")
+                }
+            } else {
+                primes = try factorBase(bound,modulus:n,into:&out,check:check)
+            }
+            let soughtParity = n == m ? target : nil
+            let compact = localBase != nil || soughtParity != nil
+            if let soughtParity {
+                let explanation = soughtParity.contains(1)
+                    ? "Ищем строки с этим вектором. Сумма двух одинаковых векторов равна нулю по модулю 2."
+                    : "Нулевой вектор означает, что все показатели чётные и остаток уже является квадратом."
+                out.write("α = (" + soughtParity.map(String.init).joined(separator:", ") + ")",reason:explanation)
+            }
+            let smoothSet = localBase == nil ? "S(m, B)" : "S(m, F)"
             if candidates.isEmpty && !wrotePairFormulas {
+                if soughtParity != nil { out.write("i = 1, 2, …") }
                 out.write("a_{i} = ⌈√(im)⌉, b_{i} = a_{i}^{2} − im")
                 wrotePairFormulas = true
             } else if !candidates.isEmpty {
                 out.write("b_{i} = a_{i}^{2} mod m")
             }
-            var rows: [(a: UInt64, powers: [UInt64], index: Int)] = []
+            var rows: [(a: UInt64, b: UInt64, powers: [UInt64], index: Int)] = []
             var pivots: [Int:(mask:UInt64, combination:Set<Int>)] = [:]
             var dependencies: [Set<Int>] = []
             func attempt(_ x: UInt64, _ y: UInt64, _ out: inout ExamSolution) -> UInt64? {
-                out.write("\(x)^{2} ≡ \(y)^{2}",mod:n)
                 if x == y || x == neg(y,n) {
+                    if !compact { out.write("\(x)^{2} ≡ \(y)^{2}",mod:n) }
                     out.write("\(x) ≡ \(x == y ? "" : "−")\(y)",mod:n,reason:"Лемма Лежандра требует сравнимости квадратов и несовпадения оснований с точностью до знака.")
                     return nil
                 }
-                out.write("\(x) ≢ ±\(y)",mod:n,reason:"По лемме Лежандра НОД(m, x − y) даёт нетривиальный делитель.")
                 let difference = x >= y ? x-y : y-x
+                let reason = "По лемме Лежандра НОД(m, x − y) даёт нетривиальный делитель."
+                if compact {
+                    out.write("\(x)^{2} ≡ \(y)^{2}, \(x) ≢ ±\(y)",mod:n,reason:reason)
+                    let first = Mod64.gcd(n,difference)
+                    let second = Mod64.gcd(n,Mod64.add(x,y,n))
+                    let subtraction = x >= y ? "\(x) − \(y)" : "|\(x) − \(y)|"
+                    let sum = Natural(x) + Natural(y)
+                    out.write("d_{1} = НОД(\(subtraction), \(n)) = НОД(\(difference), \(n)) = \(first)")
+                    out.write("d_{2} = НОД(\(x) + \(y), \(n)) = НОД(\(sum), \(n)) = \(second)")
+                    return first > 1 && first < n ? first : nil
+                }
+                out.write("\(x)^{2} ≡ \(y)^{2}",mod:n)
+                out.write("\(x) ≢ ±\(y)",mod:n,reason:reason)
                 out.write("d = НОД(m, |x − y|) = НОД(\(n), |\(x) − \(y)|) = НОД(\(n), \(difference))")
                 let factor = binaryGCDTrace(n,difference,&out)
                 return factor > 1 && factor < n ? factor : nil
@@ -209,17 +284,43 @@ enum ExamAlgorithms {
             func tryRelation(_ selected: Set<Int>, _ out: inout ExamSolution) -> UInt64? {
                 let relation = selected.sorted().map{rows[$0]}
                 let indices = relation.map{String($0.index)}.joined(separator:", ")
-                out.write("I = {\(indices)}, ⊕_{i∈I} α_{i} = 0")
+                if compact && relation.count == 2 {
+                    let first = relation[0], second = relation[1]
+                    let vector = "(" + first.powers.map { String($0 % 2) }.joined(separator:", ") + ")"
+                    let zero = "(" + primes.map { _ in "0" }.joined(separator:", ") + ")"
+                    out.write("α_{\(first.index)} = α_{\(second.index)} = \(vector) ⇒ α_{\(first.index)} ⊕ α_{\(second.index)} = \(zero), I = {\(indices)}")
+                    let x = Mod64.multiply(first.a,second.a,n)
+                    out.write("x ≡ a_{\(first.index)} · a_{\(second.index)} ≡ \(first.a) · \(second.a) ≡ \(x)",mod:n,work:[(first.a,second.a)])
+                    let square = Natural(first.b) * Natural(second.b)
+                    // The square root of the product is at most the greater of the two residues.
+                    var y: UInt64 = 1
+                    for j in primes.indices {
+                        for _ in 0..<((first.powers[j] + second.powers[j])/2) { y *= primes[j] }
+                    }
+                    out.write("y = √(b_{\(first.index)} · b_{\(second.index)}) = √(\(first.b) · \(second.b)) = √\(square) = \(y)")
+                    return attempt(x,y,&out)
+                }
+                if let soughtParity {
+                    let vector = "(" + soughtParity.map(String.init).joined(separator:", ") + ")"
+                    let zero = "(" + soughtParity.map { _ in "0" }.joined(separator:", ") + ")"
+                    let operands = relation.map { _ in vector }.joined(separator:" ⊕ ")
+                    out.write("I = {\(indices)}, ⊕_{i∈I} α_{i} = \(operands)" + (relation.count > 1 ? " = \(zero)" : ""))
+                } else {
+                    out.write("I = {\(indices)}, ⊕_{i∈I} α_{i} = 0")
+                }
                 var exponents = primes.map{_ in UInt64(0)}
-                var x: UInt64 = 1
+                var x = relation[0].a
                 for row in relation {
+                    for j in primes.indices { exponents[j] += row.powers[j] }
+                }
+                for row in relation.dropFirst() {
                     let next = Mod64.multiply(x,row.a,n)
                     out.write("\(x) · \(row.a) ≡ \(next)",mod:n,work:[(x,row.a)])
-                    x=next
-                    for j in primes.indices { exponents[j]+=row.powers[j] }
+                    x = next
                 }
                 out.write("x ≡ ∏_{i∈I} a_{i} ≡ " + relation.map { String($0.a) }.joined(separator: " · ") + " ≡ \(x)", mod:n)
-                out.write("∏_{i∈I} b_{i} = \(expansion(exponents,primes)) = (\(expansion(exponents.map{$0/2},primes)))^{2}")
+                let residues = relation.map { String($0.b) }.joined(separator:" · ")
+                out.write("∏_{i∈I} b_{i} = \(residues) = \(expansion(exponents,primes)) = (\(expansion(exponents.map{$0/2},primes)))^{2}")
                 let y = zip(primes,exponents).reduce(UInt64(1)) { value, item in
                     var product = value
                     for _ in 0..<(item.1/2) {
@@ -255,9 +356,13 @@ enum ExamAlgorithms {
                 } else {
                     let supplied = candidates[index-1]
                     a = try Mod64.residue(supplied,n,check:check)
-                    b = Mod64.multiply(a,a,n)
-                    out.write("a_{\(index)} = \(supplied) ≡ \(a)",mod:n)
-                    out.write("a_{\(index)}^{2} ≡ \(a)^{2} = \(a) · \(a) = \(Natural(a)*Natural(a)) ≡ \(b) = b_{\(index)}",mod:n,work:[(a,a)])
+                    let square = try DoublingSolver.solve(a:String(a),b:String(a),modulus:String(n),checkCancellation:check)
+                    guard let residue = UInt64(square.answer.description) else { throw NumberTheoryError.invariant }
+                    b = residue
+                    if supplied.description != String(a) {
+                        out.write("a_{\(index)} = \(supplied) ≡ \(a)",mod:n)
+                    }
+                    out.write("a_{\(index)}^{2} ≡ \(a)^{2} = \(a) · \(a) ≡ \(b) = b_{\(index)}",mod:n,work:[(a,a)])
                 }
                 if b == 0 {
                     let d = gcdTrace(n,a,&out)
@@ -266,29 +371,41 @@ enum ExamAlgorithms {
                 }
                 let f = smooth(b,primes)
                 let y = sqrtFloor(b)
-                if y*y == b {
-                    let membership = f.remainder != 1 ? " ∉ S(m, B)" : ""
+                if soughtParity == nil && y*y == b {
+                    let membership = f.remainder != 1 ? " ∉ \(smoothSet)" : ""
                     out.write("b_{\(index)} = \(b) = \(y)^{2}\(membership), x ≡ a_{\(index)} ≡ \(a), y = √b_{\(index)} = \(y)",mod:n)
                     if let factor = attempt(a,y,&out) { return factor }
                 }
                 if f.remainder != 1 {
                     let part = expansion(f.powers,primes)
-                    if part == "1" {
-                        out.write("b_{\(index)} = \(b) ∉ S(m, B)",reason:"После деления на все простые из F(B) остался множитель \(f.remainder) > 1.")
-                    } else {
-                        out.write("b_{\(index)} = \(part) · \(f.remainder) ∉ S(m, B)",reason:"После деления на все простые из F(B) остался множитель \(f.remainder) > 1.")
-                    }
+                    let decomposition = part == "1" ? String(b) : "\(part) · \(f.remainder)"
+                    out.write("b_{\(index)} = \(decomposition) ∉ \(smoothSet)",
+                              reason:"После деления на все простые из факторной базы остался множитель \(f.remainder) > 1.")
                     continue
                 }
                 let parity = f.powers.map{$0%2}
                 let vector = f.powers.map(String.init).joined(separator:", ")
                 let reduced = parity.map(String.init).joined(separator:", ")
-                let smoothness = b == 1 ? "b_{\(index)} = 1 (пустое произведение)" : "b_{\(index)} = \(expansion(f.powers,primes)) ∈ S(m, B)"
+                let smoothness = b == 1 ? "b_{\(index)} = 1 (пустое произведение)" : "b_{\(index)} = \(expansion(f.powers,primes)) ∈ \(smoothSet)"
                 out.write("\(smoothness), α_{\(index)} = (\(vector)) mod 2 = (\(reduced))")
+                if let soughtParity {
+                    guard parity == soughtParity else { continue }
+                    let current = rows.count
+                    rows.append((a,b,f.powers,index))
+                    if y*y == b {
+                        if let factor = tryRelation([current],&out) { return factor }
+                    } else {
+                        for previous in 0..<current {
+                            try check()
+                            if let factor = tryRelation([previous,current],&out) { return factor }
+                        }
+                    }
+                    continue
+                }
                 if y*y == b && (a == y || a == neg(y,n)) { continue }
                 var mask = parity.enumerated().reduce(UInt64(0)){ $0 | ($1.element << $1.offset) }
                 var combination: Set<Int> = [rows.count]
-                rows.append((a,f.powers,index))
+                rows.append((a,b,f.powers,index))
                 while mask != 0 {
                     let pivot = mask.trailingZeroBitCount
                     guard let row = pivots[pivot] else { pivots[pivot] = (mask,combination); break }
@@ -322,10 +439,22 @@ enum ExamAlgorithms {
         func split(_ n: UInt64, candidates: [DecimalInteger], into out: inout ExamSolution) throws {
             if try Prime64.isPrime(n,check:check) { factors.append(n); out.write("\(n) ∈ ℙ"); return }
             if let d = try find(n,candidates:candidates,into:&out) {
-                out.write("\(n) : \(d) = \(n/d) ⇒ \(n) = \(d) · \(n/d)")
+                if n == m && (explicitBase != nil || target != nil) {
+                    out.write("\(min(d,n/d)) · \(max(d,n/d)) = \(n)")
+                } else {
+                    out.write("\(n) : \(d) = \(n/d) ⇒ \(n) = \(d) · \(n/d)")
+                }
                 try split(d,candidates:[],into:&out)
                 try split(n/d,candidates:[],into:&out)
-            } else { unresolved.append(n); out.write("Для \(n) нужны дополнительные пары (a_{i}, b_{i}) или другая база.") }
+            } else {
+                unresolved.append(n)
+                if n == m && target != nil {
+                    let search = candidates.isEmpty ? "Среди проверенных кандидатов" : "В списке"
+                    out.write("\(search) нет нетривиального сравнения квадратов для заданного вектора.")
+                } else {
+                    out.write("Для \(n) нужны дополнительные пары (a_{i}, b_{i}) или другая база.")
+                }
+            }
         }
         try split(m,candidates:supplied,into:&out)
         out.answer = "\(m) = "+(factors+unresolved).sorted().map(String.init).joined(separator:" · ")

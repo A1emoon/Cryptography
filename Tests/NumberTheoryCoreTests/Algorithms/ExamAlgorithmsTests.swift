@@ -23,6 +23,64 @@ final class ExamAlgorithmsTests: XCTestCase {
         XCTAssertTrue(try ExamAlgorithms.dixon("35",bound:"11",bases:"9",check:{}).answer.contains("не завершено"))
     }
 
+    func testDixonGivenListUsesFactorBaseAndOptionalParity() throws {
+        for parity in ["", "(0, 1, 0)", "010"] {
+            let result = try ExamAlgorithms.dixon("6649",bound:"",bases:"356, 82, 496",
+                                                  givenPrimes:"(2, 3, 5)",targetParity:parity,check:{})
+            XCTAssertEqual(result.answer,"6649 = 61 · 109")
+            XCTAssertTrue(result.lines.contains { $0.text == "F = (2, 3, 5)" })
+            XCTAssertTrue(result.lines.contains { $0.text.contains("α_{1} = (0, 4, 1) mod 2 = (0, 0, 1)") })
+            XCTAssertTrue(result.lines.contains { $0.text.contains("I = {2, 3}") })
+            XCTAssertTrue(result.lines.contains { $0.text.contains("√(75 · 3) = √225 = 15") })
+            XCTAssertTrue(result.lines.contains { $0.text.contains("НОД(793, 6649) = 61") })
+            XCTAssertTrue(result.lines.contains { $0.products.contains { $0.a == 82 && $0.b == 82 } })
+            XCTAssertTrue(result.lines.contains { $0.products.contains { $0.a == 82 && $0.b == 496 } })
+        }
+        let reordered = try ExamAlgorithms.dixon("6649",bound:"",bases:"356, 82, 496",
+                                                 givenPrimes:"5, 2, 3",targetParity:"0 0 1",check:{})
+        XCTAssertEqual(reordered.answer,"6649 = 61 · 109")
+        let unmatched = try ExamAlgorithms.dixon("6649",bound:"",bases:"356, 82, 496",
+                                                 givenPrimes:"2 3 5",targetParity:"0 0 1",check:{})
+        XCTAssertTrue(unmatched.answer.contains("не завершено"))
+        let zero = try ExamAlgorithms.dixon("221",bound:"",bases:"15",givenPrimes:"2",targetParity:"0",check:{})
+        XCTAssertEqual(zero.answer,"221 = 13 · 17")
+        for (primes,bases,parity) in [("2, 4", "82", ""), ("2, 2", "82", ""),
+                                     ("2 3 5", "82", "01"), ("2 3 5", "82", "012")] {
+            XCTAssertThrowsError(try ExamAlgorithms.dixon("6649",bound:"",bases:bases,givenPrimes:primes,
+                                                          targetParity:parity,check:{}))
+        }
+    }
+
+    func testDixonGivenVectorGeneratesCandidatesAndSkipsTrivialRelation() throws {
+        let result = try ExamAlgorithms.dixon("6649",bound:"",givenPrimes:"2, 3, 5",targetParity:"0, 1, 0",check:{})
+        let lines = result.lines.map(\.text)
+        XCTAssertEqual(result.answer,"6649 = 61 · 109")
+        XCTAssertTrue(lines.contains("F = (2, 3, 5)"))
+        XCTAssertTrue(lines.contains { $0.contains("α_{1} = (0, 1, 2) mod 2 = (0, 1, 0)") })
+        XCTAssertTrue(lines.contains { $0.contains("I = {1, 4}") })
+        XCTAssertTrue(lines.contains("150 ≡ 150"))
+        XCTAssertTrue(lines.contains("a_{37} = ⌈√(37 · 6649)⌉ = ⌈√246013⌉ = 496"))
+        let pair = try XCTUnwrap(lines.firstIndex { $0.contains("I = {1, 37}") })
+        XCTAssertEqual(Array(lines.dropFirst(pair+1).prefix(6)), [
+            "x ≡ a_{1} · a_{37} ≡ 82 · 496 ≡ 778",
+            "y = √(b_{1} · b_{37}) = √(75 · 3) = √225 = 15",
+            "778^{2} ≡ 15^{2}, 778 ≢ ±15",
+            "d_{1} = НОД(778 − 15, 6649) = НОД(763, 6649) = 109",
+            "d_{2} = НОД(778 + 15, 6649) = НОД(793, 6649) = 61",
+            "61 · 109 = 6649"
+        ])
+        XCTAssertEqual(result.lines[pair+1].modulus,6649)
+        XCTAssertEqual(result.lines[pair+1].products.first?.a,82)
+        XCTAssertEqual(result.lines[pair+1].products.first?.b,496)
+        XCTAssertEqual(try ExamAlgorithms.dixon("6649",bound:"",givenPrimes:"2, 3, 5",check:{}).answer,"6649 = 61 · 109")
+        XCTAssertEqual(try ExamAlgorithms.dixon("221",bound:"",targetParity:"00",check:{}).answer,"221 = 13 · 17")
+        XCTAssertEqual(try ExamAlgorithms.dixon("35",bound:"11",bases:"9, 16",targetParity:"00001",check:{}).answer,"35 = 5 · 7")
+        XCTAssertThrowsError(try ExamAlgorithms.dixon("6649",bound:"",targetParity:"010",check:{}))
+        XCTAssertThrowsError(try ExamAlgorithms.dixon("6649",bound:"",givenPrimes:"2, 3, 5",targetParity:"0, 1",check:{}))
+        let zero = try ExamAlgorithms.dixon("221",bound:"",givenPrimes:"2",targetParity:"0",check:{})
+        XCTAssertEqual(zero.answer,"221 = 13 · 17")
+    }
+
     func testAdlemanSolvesTheLectureAndPracticeSystems() throws {
         let cases: [(UInt64,UInt64,UInt64)] = [(13,7,73),(37,47,59),(2,3,5),(3,5,7),(2,7,19)]
         for (a,b,q) in cases {

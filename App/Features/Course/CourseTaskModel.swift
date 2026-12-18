@@ -116,7 +116,9 @@ enum CourseTask: String, CaseIterable, Sendable, Identifiable {
     }
     func solve(_ i: CourseInputs, check: () throws -> Void) throws -> CourseResult {
         switch self {
-        case .dixon: return .exam(try ExamAlgorithms.dixon(i.m,bound:i.factors,bases:i.u,check:check))
+        case .dixon:
+            return .exam(try ExamAlgorithms.dixon(i.m,bound:"",bases:i.u,givenPrimes:i.dixonPrimes,
+                                                  targetParity:i.dixonParity,check:check))
         case .adleman: return .exam(try ExamAlgorithms.adleman(a:i.a,b:i.b,q:i.p,bound:i.factors,check:check))
         case .triplePoint: return .exam(try ExamAlgorithms.triple(a:i.a,b:i.b,x:i.x,y:i.y,p:i.p,check:check))
         case .eulerJacobi: return .exam(try ExamAlgorithms.witness(a:i.a,modulus:i.m,check:check))
@@ -134,11 +136,43 @@ enum CourseTask: String, CaseIterable, Sendable, Identifiable {
 }
 struct CourseInputs: Sendable {
     var a="", b="", m="", p="", u="", x="", y=""
+    var dixonPrimes = "", dixonParity = ""
     var polyA="",polyM=""
     var polynomials=false, degree=3, factors=""
     var method=ModularMethod.automatic
     var polyMethod=PolynomialInverseMethod.binary
 }
+struct DixonExample: Identifiable {
+    let m: String
+    var primes = ""
+    var numbers = ""
+    var parity = ""
+    static let conditionDescription = "Разложить m алгоритмом Диксона. Введите данные из условия. Если списка нет, перебор начинается с i = 1. Если база не указана, она подбирается автоматически. Координаты вектора идут в порядке базы."
+
+    var id: String { numbers.isEmpty && !parity.isEmpty ? m + "_generated" : m + "_" + parity }
+    var title: String {
+        if numbers.isEmpty { return parity.isEmpty ? m : "\(m) · по вектору" }
+        return parity.isEmpty ? "\(m) · список" : "\(m) · список и вектор"
+    }
+
+    var inputs: CourseInputs {
+        var i = CourseInputs()
+        i.m = m
+        i.dixonPrimes = primes
+        i.u = numbers
+        i.dixonParity = parity
+        return i
+    }
+
+    static let all = [
+        Self(m:"7081"), Self(m:"7493"),
+        Self(m:"6649",primes:"2, 3, 5",numbers:"356, 82, 496"),
+        Self(m:"6649",primes:"2, 3, 5",numbers:"356, 82, 496",parity:"0, 1, 0"),
+        Self(m:"6649",primes:"2, 3, 5",parity:"0, 1, 0"),
+        Self(m:"35",primes:"2, 3, 5, 7, 11",numbers:"9, 16")
+    ]
+}
+
 enum CourseResult: Sendable {
     case exam(ExamSolution)
     case doubling(DoublingSolution),division(BinaryDivisionSolution),modular(ModularSolution),polynomial(PolynomialSolution)

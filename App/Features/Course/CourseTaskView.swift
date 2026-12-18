@@ -99,7 +99,7 @@ private struct CourseInputView:View {
     }
     private var definitions:String{
         switch kind{
-        case .dixon: "m — факторизуемое число. Если в условии даны aᵢ с гладкими квадратами, перечислите их через запятую. Иначе приложение подберёт пары само."
+        case .dixon: DixonExample.conditionDescription
         case .adleman: "q — простой модуль, a — первообразный корень, b — ненулевой остаток."
         case .triplePoint: "a и b — коэффициенты y² = x³ + ax + b. x и y — координаты точки A. p — простой модуль больше 3."
         case .eulerJacobi: "a — проверяемое основание, m — нечётный модуль."
@@ -115,8 +115,9 @@ private struct CourseInputView:View {
     @ViewBuilder private var fields:some View{
         if kind == .dixon {
             field("m · Факторизуемое число",key:"m",value:$i.m)
-            field("B · Граница базы (необязательно)",key:"factors",value:$i.factors)
-            field("aᵢ · Исходные числа (необязательно)",key:"u",value:$i.u)
+            field("F · Факторная база (необязательно)",key:"dixonPrimes",value:$i.dixonPrimes,placeholder:"Например, 2, 3, 5")
+            field("aᵢ · Числа из условия (необязательно)",key:"u",value:$i.u,placeholder:"Числа через запятую")
+            field("Вектор чётности (необязательно)",key:"dixonParity",value:$i.dixonParity,placeholder:"Например, 0, 1, 0")
         } else if kind == .adleman {
             field("a · Первообразный корень",key:"a",value:$i.a)
             field("b · Правая часть",key:"b",value:$i.b)
@@ -153,9 +154,10 @@ private struct CourseInputView:View {
             Button("Адлеман · 13ˣ ≡ 7 (mod 73)") { i=CourseInputs(); i.a="13"; i.b="7"; i.p="73" }
         }
         if kind == .dixon {
-            Button("Диксон · 7081") { i=CourseInputs(); i.m="7081" }
-            Button("Диксон · 35, заданные числа") { i=CourseInputs(); i.m="35"; i.factors="11"; i.u="9, 16" }
-            Button("Диксон · 7493") { i=CourseInputs(); i.m="7493" }
+            ForEach(DixonExample.all) { example in
+                Button(example.title) { i = example.inputs }
+                    .accessibilityIdentifier("dixonExample_" + example.id)
+            }
         }
         if kind == .inverse{
             Button("Многочлен · практика 3"){i=kind.initial;i.polynomials=true}

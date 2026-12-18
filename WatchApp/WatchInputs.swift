@@ -54,7 +54,12 @@ struct CourseInputView: View {
             ScrollViewReader { proxy in
             Form {
                 Section {
-                    Text(kind.formula).font(.system(.caption, design: .serif)).fixedSize(horizontal: false, vertical: true)
+                    if kind == .dixon {
+                        Text(DixonExample.conditionDescription).font(.caption2).foregroundStyle(.secondary)
+                            .fixedSize(horizontal:false,vertical:true)
+                    } else {
+                        Text(kind.formula).font(.system(.caption, design: .serif)).fixedSize(horizontal:false,vertical:true)
+                    }
                     if kind == .inverse {
                         Picker("Объект", selection: $i.polynomials) { Text("Числа").tag(false); Text("Многочлены").tag(true) }.accessibilityIdentifier("inverseDomain")
                     }
@@ -67,10 +72,10 @@ struct CourseInputView: View {
                     Button("Пример из конспекта") { let domain = i.polynomials; i = kind.initial; i.polynomials = domain }
                     if kind == .dixon {
                         CourseDisclosureGroup("Примеры с пары") {
-                            ForEach(["7081","7493"],id:\.self) { m in
-                                Button(m) { i=CourseInputs(); i.m=m }
+                            ForEach(DixonExample.all) { example in
+                                Button(example.title) { i = example.inputs }
+                                    .accessibilityIdentifier("dixonExample_" + example.id)
                             }
-                            Button("35, заданные числа") { i=CourseInputs(); i.m="35"; i.factors="11"; i.u="9, 16" }
                         }
                     } else if kind == .adleman {
                         Button("13ˣ ≡ 7 (mod 73)") { i=CourseInputs(); i.a="13"; i.b="7"; i.p="73" }
@@ -109,8 +114,9 @@ struct CourseInputView: View {
     @ViewBuilder private var fields: some View {
         if kind == .dixon {
             WatchValueField(title: "m · Факторизуемое число",key:"m",value:$i.m)
-            WatchValueField(title: "B · Граница базы (необязательно)",key:"factors",value:$i.factors)
-            WatchValueField(title: "aᵢ · Исходные числа (необязательно)",key:"u",value:$i.u)
+            WatchValueField(title:"F · База (необязательно)",key:"dixonPrimes",value:$i.dixonPrimes)
+            WatchValueField(title:"aᵢ · Список (необязательно)",key:"u",value:$i.u)
+            WatchValueField(title:"Вектор (необязательно)",key:"dixonParity",value:$i.dixonParity)
         } else if kind == .adleman {
             WatchValueField(title: "a · Первообразный корень",key:"a",value:$i.a)
             WatchValueField(title: "b · Правая часть",key:"b",value:$i.b)

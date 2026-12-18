@@ -61,6 +61,26 @@ final class WatchSmokeTests: XCTestCase {
         otherTasks(app)
         XCTAssertTrue(find(app,"task_inverse").exists)
     }
+    @MainActor func testDixonConditionModes() {
+        let app = XCUIApplication()
+        app.launch()
+        tapRow(app,"task_dixon")
+        XCTAssertTrue(find(app,"answer_dixon").waitForExistence(timeout:12))
+        pageAction(app,"courseInput","Изменить условие")
+        reach(app,"input_dixonParity")
+        XCTAssertEqual(find(app,"input_dixonParity").value as? String,"Пусто")
+        let examples = app.buttons["Примеры с пары"].firstMatch
+        for _ in 0..<18 {
+            if visibleRow(app,examples) != nil { break }
+            advance(app)
+        }
+        XCTAssertNotNil(visibleRow(app,examples))
+        examples.tap()
+        tapRow(app,"dixonExample_6649_generated")
+        tapRow(app,"courseSolve")
+        XCTAssertTrue(find(app,"answer_dixon").waitForExistence(timeout:12))
+        XCTAssertEqual(find(app,"answer_dixon").label,"6649 = 61 · 109")
+    }
     @MainActor func testAdlemanShowsSystemOfCongruences() {
         let app = XCUIApplication()
         app.launch()

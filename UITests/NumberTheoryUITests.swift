@@ -26,6 +26,22 @@ final class NumberTheoryUITests:XCTestCase {
   app.buttons["Основной пример"].tap()
   XCTAssertEqual(find(app,"input_m").value as? String,"5083")
  }
+ @MainActor func testDixonConditionModes() {
+  let app = XCUIApplication()
+  open(app,"dixon")
+  find(app,"courseInput").tap()
+  XCTAssertTrue(find(app,"input_m").waitForExistence(timeout:8))
+  XCTAssertTrue(find(app,"input_dixonPrimes").exists)
+  XCTAssertTrue(find(app,"input_u").exists)
+  XCTAssertTrue(find(app,"input_dixonParity").exists)
+  scroll(app,"courseExamples")
+  find(app,"courseExamples").tap()
+  find(app,"dixonExample_6649_generated").tap()
+  XCTAssertEqual(find(app,"input_dixonPrimes").value as? String,"2, 3, 5")
+  XCTAssertEqual(find(app,"input_dixonParity").value as? String,"0, 1, 0")
+  solve(app)
+  XCTAssertEqual(find(app,"answer_dixon").label,"6649 = 61 · 109")
+ }
  @MainActor func testAdlemanShowsSystemOfCongruences() {
   let app = XCUIApplication()
   open(app,"adleman")
