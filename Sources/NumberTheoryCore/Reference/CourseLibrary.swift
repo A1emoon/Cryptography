@@ -92,6 +92,9 @@ struct ReferenceEntry: Codable, Sendable, Identifiable {
     let verbatimDefinition: ReferenceDefinition?
     let exam: Int?
     var isArchived: Bool { exam != 2 }
+    var isProofExercise: Bool {
+        exam == 2 && kind == .theorem && sourceMarker?.hasPrefix("Упражнение") == true
+    }
     var isRequired: Bool { tier == .required }
     var badge: String {
         if tier == .required { return kind == .theorem ? "Основной список · №\(courseOrder ?? 0)" : "Определение из конспекта" }
@@ -129,7 +132,7 @@ struct CourseLibrary: Codable, Sendable {
         return entries.filter { entry in
             guard entry.kind == kind, section == nil || section == entry.section else { return false }
             let number = entry.courseOrder.map { "№\($0) Утв \($0) Теорема \($0)" } ?? ""
-            let all = Self.normalized(([entry.title,entry.body,number] + entry.aliases + entry.proof.map(\.text) + (entry.verbatimDefinition?.blocks.map { $0.text + " " + ($0.atoms + $0.prefix + $0.rows.flatMap { $0.value + $0.condition }).map { $0.a + " " + $0.b + " " + $0.c }.joined(separator: " ") } ?? [])).joined(separator: " "))
+            let all = Self.normalized(([entry.title,entry.body,number,entry.isProofExercise ? "упражнение самостоятельное доказательство" : ""] + entry.aliases + entry.proof.map(\.text) + (entry.verbatimDefinition?.blocks.map { $0.text + " " + ($0.atoms + $0.prefix + $0.rows.flatMap { $0.value + $0.condition }).map { $0.a + " " + $0.b + " " + $0.c }.joined(separator: " ") } ?? [])).joined(separator: " "))
             return words.allSatisfy { all.contains($0) }
         }.sorted {
             if $0.isArchived != $1.isArchived { return !$0.isArchived }

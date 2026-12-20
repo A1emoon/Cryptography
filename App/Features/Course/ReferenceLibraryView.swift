@@ -15,6 +15,20 @@ extension ReferenceAtom {
         }
     }
 }
+struct ExamBriefButton: View {
+    @State private var showing = false
+    var body: some View {
+        Button { showing = true } label: {
+            Label("Условия КР № 2", systemImage: "doc.text")
+                .font(.callout)
+        }
+        .accessibilityIdentifier("examBrief")
+        .sheet(isPresented: $showing) {
+            ReferenceSourceView(selection: ReferenceSourceSelection(file: "KR2N", pages: [232, 233]))
+        }
+    }
+}
+
 struct ReferenceLibraryView: View {
     let kind: ReferenceKind
     @State private var query = ""
@@ -38,9 +52,16 @@ struct ReferenceLibraryView: View {
                 #endif
                 if result.isEmpty { ContentUnavailableView.search(text: query) }
                 let current = result.filter { !$0.isArchived }
-                if !current.isEmpty {
-                    Section("Контрольная работа 2") {
-                        ForEach(current) { entry in ReferenceCatalogRow(entry:entry) }
+                let exercises = current.filter(\.isProofExercise)
+                let others = current.filter { !$0.isProofExercise }
+                if !exercises.isEmpty {
+                    Section("Для самостоятельного доказательства") {
+                        ForEach(exercises) { entry in ReferenceCatalogRow(entry: entry) }
+                    }
+                }
+                if !others.isEmpty {
+                    Section(kind == .definition ? "Контрольная работа 2" : "Другие утверждения КР № 2") {
+                        ForEach(others) { entry in ReferenceCatalogRow(entry: entry) }
                     }
                 }
                 let archived = result.filter(\.isArchived)
@@ -123,7 +144,7 @@ struct ReferenceTheoremPage: View {
                     ReferenceText(text: entry.body, excluding: entry.id)
                     ForEach(entry.formulas.indices, id: \.self) { ReferenceFormulaView(formula: entry.formulas[$0]) }
                     Text("Подробное доказательство").font(.headline).padding(.top, 8)
-                    Text(entry.proofOrigin == "lecture" ? "По доказательству из конспекта; пропущенные переходы раскрыты." : "Доказательство дополнено по формулировке из конспекта.")
+                    Text(entry.proofOrigin == "lecture" ? "По доказательству из конспекта с промежуточными вычислениями." : "Доказательство дополнено по формулировке из конспекта.")
                         .font(.caption).foregroundStyle(.secondary)
                     ReferenceProofView(entry: entry)
                     if !entry.related.isEmpty {

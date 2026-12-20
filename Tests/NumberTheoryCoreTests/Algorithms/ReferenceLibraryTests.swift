@@ -230,4 +230,46 @@ final class ReferenceLibraryTests: XCTestCase {
         XCTAssertNil(ReferenceSourceSelection(file: "L7", pages: nil).indices(pageCount: 0))
     }
 
+
+    func testSecondExamExercisesAndLectureExcerpts() throws {
+        let l = CourseLibrary.shared
+        XCTAssertEqual(l.source("KR2N")?.pages,233)
+        let exercises = l.search("самостоятельное",kind:.theorem).filter(\.isProofExercise)
+        for id in ["root-gcd","prime-power-square-unity","two-square-obstruction","elliptic-sum-formulas",
+                   "elliptic-double-formulas","elliptic-group","fermat-bound","strong-bound"] {
+            XCTAssertTrue(exercises.contains { $0.id == id },id)
+        }
+        for id in ["sequence-period","elliptic-doubling","elliptic-group-order","elliptic-point-order",
+                   "fermat-test","fermat-witness","carmichael-number","strong-witness","miller-rabin","solovay-strassen"] {
+            let item = try XCTUnwrap(l[id])
+            XCTAssertFalse(item.isArchived)
+            XCTAssertEqual(item.verbatimDefinition?.sources.first?.file,"KR2N")
+        }
+        XCTAssertEqual(l.search("Кармайкла",kind:.definition).first?.id,"carmichael-number")
+        let induction = try XCTUnwrap(l["prime-power-square-unity"])
+        XCTAssertTrue(induction.proof.first?.heading?.contains("индукции") == true)
+        XCTAssertEqual(ReferenceSourceSelection.excerpts(induction.sources).first?.pages,[134,135])
+        XCTAssertTrue(l["euler-jacobi-witness"]!.sources.contains { $0.file == "KR2Photo" })
+    }
+
+    func testStrongWitnessBoundForSmallOddComposites() {
+        for m in stride(from:9,through:155,by:2) where (2..<m).contains(where:{ m % $0 == 0 }) {
+            var d = m-1
+            while d % 2 == 0 { d /= 2 }
+            let units = (1..<m).filter { Mod64.gcd(UInt64($0),UInt64(m)) == 1 }
+            let passing = units.filter { a in
+                var x = (0..<d).reduce(1) { r,_ in r*a % m }
+                if x == 1 { return true }
+                var e = d
+                while e < m-1 {
+                    if x == m-1 { return true }
+                    x = (x*x) % m
+                    e *= 2
+                }
+                return false
+            }
+            if m == 9 { XCTAssertEqual(passing,[1,8]) }
+            else { XCTAssertLessThanOrEqual(4*passing.count,units.count,"m = \(m)") }
+        }
+    }
 }

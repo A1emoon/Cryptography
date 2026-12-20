@@ -13,6 +13,7 @@ struct HomeView: View {
                     ForEach(CourseTask.exam){task in
                         taskLink(task)
                     }
+                    ExamBriefButton()
                     CourseDisclosureGroup("Архив задач") {
                         ForEach(CourseTask.archived) { task in taskLink(task) }
                         NavigationLink { CipollaView() } label: {

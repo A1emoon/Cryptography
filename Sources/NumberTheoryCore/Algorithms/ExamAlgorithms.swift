@@ -470,20 +470,15 @@ enum ExamAlgorithms {
         var out = ExamSolution()
         out.write("a = \(input), m = \(m)")
         if input.description != String(a) { out.write("a ≡ \(a)",mod:m) }
-        out.write("a^{(m−1)/2} ≡ ⟦a¦m⟧_{J} ⇒ a — свидетель простоты по тесту",mod:m)
-        out.write("a^{(m−1)/2} ≢ ⟦a¦m⟧_{J} ⇒ a — свидетель составности",mod:m)
         let d = gcdTrace(m,a,&out)
-        if d > 1 { out.answer = "\(a) — свидетель составности: найден делитель \(d)"; return out }
-        let e = (m-1)/2
-        out.write("e = ⟦m − 1¦2⟧ = ⟦\(m) − 1¦2⟧ = \(e)")
-        out.write("\(a)^{(\(m)−1)/2} = \(a)^{\(e)}")
-        let result = try out.power(a,e,m,check:check)
-        if result != 1 && result != m-1 {
-            out.write("НОД(a, m) = 1 ⇒ ⟦\(input)¦\(m)⟧_{J} ∈ {−1, 1}")
-            out.write("\(result) ∉ {1, \(m-1)} ⇒ \(a)^{\(e)} ≡ \(result) ≢ ⟦\(input)¦\(m)⟧_{J}",mod:m)
-            out.answer = "\(a) — свидетель составности \(m)"
+        if d > 1 {
+            out.write("1 < \(d) < \(m) ⇒ \(m) составное",
+                      reason:"Общий делитель исключает взаимную простоту. Сравнение с символом Якоби уже не требуется.")
+            out.answer = "\(a) — свидетель Эйлера–Якоби составности числа \(m)"
             return out
         }
+        out.write("⟦a¦m⟧_{J} ≡ a^{(m−1)/2} ?",mod:m,
+                  reason:"При НОД(a, m) = 1 проверяем сравнение Эйлера–Якоби для заданного основания. Символ −1 сравниваем с остатком m − 1.")
         let trace = try LegendreSolver.solve(input,modulus:Natural(m),check:check)
         let symbol = "⟦\(input)¦\(m)⟧_{J}"
         var chain = symbol
@@ -494,10 +489,10 @@ enum ExamAlgorithms {
             }
             guard let numerator = stage.numerator, let denominator = stage.denominator else { continue }
             let term = (stage.sign == -1 ? "−" : "") + "⟦\(numerator)¦\(denominator)⟧_{J}"
+            for identity in stage.identities { out.write(identity) }
             if let derivation = stage.exponentDerivation, let exponent = stage.factorExponent {
                 let sign = stage.sign == -1 ? "−" : ""
                 let nextSymbol = "⟦\(numerator)¦\(denominator)⟧_{J}"
-                for identity in stage.identities { out.write(identity) }
                 out.write("e_{J} = ⟦\(derivation.symbolicNumerator)¦\(derivation.denominator)⟧ = ⟦\(derivation.numeratorExpression)¦\(derivation.denominator)⟧ = \(exponent)",
                           reason:derivation.rule)
                 chain += " = \(sign)(−1)^{\(exponent)} · \(nextSymbol)"
@@ -506,12 +501,16 @@ enum ExamAlgorithms {
             }
         }
         out.write(chain)
+        let e = (m-1)/2
+        out.write("e = ⟦m − 1¦2⟧ = ⟦\(m) − 1¦2⟧ = \(e)")
+        let result = try out.power(a,e,m,check:check)
         let jacobi: UInt64 = trace.value == -1 ? m-1 : UInt64(trace.value)
-        out.write("\(a)^{\(e)} ≡ \(result) \(result == jacobi ? "≡" : "≢") \(trace.value) = \(symbol)",mod:m)
-        out.answer = result == jacobi ? "\(a) проходит тест Эйлера–Якоби для \(m)" : "\(a) — свидетель составности \(m)"
-        if result == jacobi {
-            out.write("a = \(a) — свидетель простоты в смысле теста Эйлера–Якоби.",reason:"Совпадение для одного основания допускает составное m. Например, основание 2 проходит тест для 561.")
-        }
+        let matches = result == jacobi
+        let lhs = trace.value == -1 ? "\(symbol) = −1 ≡ \(jacobi)" : "\(symbol) = 1"
+        let comparison = matches ? lhs : "\(lhs) ≢ \(result)"
+        out.write("\(comparison) ≡ \(a)^{\(e)}",mod:m,
+                  reason:matches ? "Для этого основания сравнение выполнено. Такой результат сам по себе не доказывает простоту числа." : "Нарушение сравнения для взаимно простого с модулем основания доказывает составность.")
+        out.answer = "\(a) — свидетель Эйлера–Якоби \(matches ? "простоты" : "составности") числа \(m)"
         return out
     }
 
@@ -541,7 +540,9 @@ enum ExamAlgorithms {
         func sum(_ lhs: Point, _ rhs: Point, lhsName: String, rhsName: String, name: String, out: inout ExamSolution) -> Point? {
             let doubling = lhs == rhs
             if lhs.x == rhs.x && add(lhs.y,rhs.y) == 0 {
-                out.write("\(lhsName) + \(rhsName) = O",reason:"Прямая вертикальна. Точки противоположны, поэтому сумма — бесконечно удалённая точка.")
+                let condition = doubling ? "y_{A} ≡ 0" : "x_{2A} ≡ x_{A},   y_{2A} ≡ −y_{A}"
+                out.write("\(condition) ⇒ \(name) = O",mod:p,
+                          reason:doubling ? "Касательная вертикальна. Точка совпадает со своей противоположной." : "Секущая вертикальна. Сумма противоположных точек равна O.")
                 return nil
             }
             let num = doubling ? add(mul(3,mul(lhs.x,lhs.x)),a) : sub(lhs.y,rhs.y,p)

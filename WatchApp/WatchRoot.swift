@@ -100,6 +100,7 @@ private struct WatchHomeView: View {
         ScrollViewReader { proxy in
         List {
             ForEach(WatchTask.exam) { task in link(task) }
+            ExamBriefButton()
             Button { expanded.toggle() } label: {
                 HStack {
                     Text("Архив задач").font(.callout)

@@ -45,6 +45,41 @@ final class WatchSmokeTests: XCTestCase {
         tapRow(app,"watchOtherTasks")
         XCTAssertEqual(find(app,"watchOtherTasks").value as? String,"Развернуто")
     }
+    @MainActor func testExamBrief() {
+        let app = XCUIApplication()
+        app.launch()
+        tapRow(app,"examBrief")
+        let page = find(app,"watchSourcePage")
+        XCTAssertTrue(page.waitForExistence(timeout:10))
+        expectation(for:NSPredicate(format:"value CONTAINS %@", "процентов"),evaluatedWith:page)
+        waitForExpectations(timeout:18)
+        capture("КР 2 — условия")
+    }
+    @MainActor func testSecondExamPaperAndPDF() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--watch-section","2"]
+        app.launchEnvironment["WATCH_REFERENCE_QUERY"] = "сильных свидетелей"
+        app.launch()
+        tapRow(app,"reference_strong-bound")
+        XCTAssertTrue(find(app,"theoremPaper").waitForExistence(timeout:10))
+        capture("КР 2 — оценка числа сильных свидетелей")
+        pageAction(app,"theoremSources","Источники")
+        tapRow(app,"source_KR2N_230")
+        let canvas = find(app,"watchSourcePage")
+        XCTAssertTrue(canvas.waitForExistence(timeout:10))
+        expectation(for:NSPredicate(format:"value CONTAINS %@", "процентов"),evaluatedWith:canvas)
+        waitForExpectations(timeout:18)
+        capture("КР 2 — фрагмент лекции")
+    }
+    @MainActor func testEulerJacobiWrittenAnswer() {
+        let app = XCUIApplication()
+        app.launch()
+        tapRow(app,"task_eulerJacobi")
+        let answer = find(app,"answer_eulerJacobi")
+        XCTAssertTrue(answer.waitForExistence(timeout:12))
+        XCTAssertEqual(answer.label,"17 — свидетель Эйлера–Якоби составности числа 123")
+        capture("КР 2 — Эйлер и Якоби")
+    }
     @MainActor func testExamHomeAndArchivedTasks() {
         let app = XCUIApplication()
         app.launch()

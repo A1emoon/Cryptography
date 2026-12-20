@@ -57,7 +57,7 @@ enum CourseTask: String, CaseIterable, Sendable, Identifiable {
         case .dixon: "5083 = 13 · 17 · 23"
         case .adleman: "37ˣ ≡ 47 (mod 59) → x ≡ 31 (mod 58)"
         case .triplePoint: "A = (10, 1) → 3A = (4, 2) по 11"
-        case .eulerJacobi: "17 — свидетель составности 123"
+        case .eulerJacobi: "17 — свидетель Эйлера–Якоби составности числа 123"
         case .inverse: "129⁻¹ mod 257 = 2"
         case .order: "P₁₀₀₀(23) = 100"
         case .tonelli: "x³ ≡ 13 (mod 163) → 19, 20, 124"
@@ -86,8 +86,8 @@ enum CourseTask: String, CaseIterable, Sendable, Identifiable {
         switch self {
         case .dixon: ["dixon-method", "smooth-number", "legendre-factor"]
         case .adleman: ["adleman-method", "factor-base"]
-        case .triplePoint: ["elliptic-curve", "elliptic-addition"]
-        case .eulerJacobi: ["euler-jacobi-witness"]
+        case .triplePoint: ["elliptic-curve", "elliptic-addition", "elliptic-double-formulas", "elliptic-sum-formulas"]
+        case .eulerJacobi: ["euler-jacobi-witness", "solovay-strassen", "euler-jacobi-group"]
         case .inverse: ["inverse-exists","binary-invariant","polynomial-binary","polynomial-inverse-exists","inverse-lift"]
         case .order: ["order-divisibility","order-test","order-prime-power","order-growth","order-crt"]
         case .tonelli: ["residue-criterion","power-coprime","tonelli","unity-roots"]

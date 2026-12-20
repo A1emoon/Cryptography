@@ -10,6 +10,43 @@ final class NumberTheoryUITests:XCTestCase {
 
  @MainActor private func open(_ app:XCUIApplication,_ id:String){app.launch();if !["dixon","adleman","triplePoint","eulerJacobi"].contains(id){scroll(app,"Архив задач");find(app,"Архив задач").tap()};scroll(app,"task_"+id);find(app,"task_"+id).tap();XCTAssertTrue(find(app,"studentSolution").waitForExistence(timeout:15))}
  @MainActor private func solve(_ app:XCUIApplication){scroll(app,"courseSolve");find(app,"courseSolve").tap();XCTAssertTrue(find(app,"studentSolution").waitForExistence(timeout:15))}
+    @MainActor func testExamBrief() {
+        let app = XCUIApplication()
+        app.launch()
+        scroll(app,"examBrief")
+        find(app,"examBrief").tap()
+        let pdf = find(app,"referencePDF")
+        XCTAssertTrue(pdf.waitForExistence(timeout:10))
+        XCTAssertEqual(pdf.value as? String,"2")
+        XCTAssertEqual(pdf.label,"Страницы оригинала: 232, 233")
+        capture("КР 2 — условия")
+    }
+    @MainActor func testSecondExamPaperAndPDF() {
+        let app = XCUIApplication()
+        app.launch()
+        app.tabBars.buttons["Теоремы"].tap()
+        scroll(app,"reference_strong-bound")
+        find(app,"reference_strong-bound").tap()
+        XCTAssertTrue(find(app,"theoremPaper").waitForExistence(timeout:10))
+        capture("КР 2 — оценка числа сильных свидетелей")
+        find(app,"theoremSources").tap()
+        let button = find(app,"source_KR2N_230")
+        XCTAssertTrue(button.waitForExistence(timeout:8))
+        button.tap()
+        let pdf = find(app,"referencePDF")
+        XCTAssertTrue(pdf.waitForExistence(timeout:10))
+        XCTAssertEqual(pdf.value as? String,"2")
+        XCTAssertEqual(pdf.label,"Страницы оригинала: 230, 231")
+        capture("КР 2 — фрагмент лекции")
+    }
+    @MainActor func testEulerJacobiWrittenAnswer() {
+        let app = XCUIApplication()
+        open(app,"eulerJacobi")
+        let answer = find(app,"answer_eulerJacobi")
+        XCTAssertTrue(answer.waitForExistence(timeout:12))
+        XCTAssertEqual(answer.label,"17 — свидетель Эйлера–Якоби составности числа 123")
+        capture("КР 2 — Эйлер и Якоби")
+    }
  @MainActor func testExamHomeAndBlankFirstCondition() throws {
   let app = XCUIApplication()
   app.launch()

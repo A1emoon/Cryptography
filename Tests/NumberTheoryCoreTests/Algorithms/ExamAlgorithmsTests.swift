@@ -130,12 +130,22 @@ final class ExamAlgorithmsTests: XCTestCase {
 
     func testEulerJacobiWitnessAndLiar() throws {
         let example = try ExamAlgorithms.witness(a:"17",modulus:"123",check:{})
-        XCTAssertTrue(example.answer.contains("свидетель составности"))
-        XCTAssertTrue(example.lines.contains { $0.text.contains("65 ∉") })
-        XCTAssertTrue(example.lines.contains { $0.text == "61 = 32 + 16 + 8 + 4 + 1" })
-        XCTAssertTrue(try ExamAlgorithms.witness(a:"2",modulus:"561",check:{}).answer.contains("проходит тест"))
-        XCTAssertTrue(try ExamAlgorithms.witness(a:"3",modulus:"15",check:{}).answer.contains("делитель 3"))
-        XCTAssertTrue(try ExamAlgorithms.witness(a:"-2",modulus:"11",check:{}).answer.contains("проходит тест"))
+        XCTAssertEqual(example.answer,"17 — свидетель Эйлера–Якоби составности числа 123")
+        let symbol = try XCTUnwrap(example.lines.firstIndex { $0.text.hasPrefix("⟦17¦123⟧_{J} =") && $0.text.hasSuffix(" = 1") })
+        let power = try XCTUnwrap(example.lines.firstIndex { $0.text == "61 = 32 + 16 + 8 + 4 + 1" })
+        XCTAssertLessThan(symbol, power)
+        XCTAssertEqual(example.lines.last?.text,"⟦17¦123⟧_{J} = 1 ≢ 65 ≡ 17^{61}")
+        XCTAssertEqual(example.lines.last?.modulus,123)
+        let shared = try ExamAlgorithms.witness(a:"3",modulus:"9",check:{})
+        XCTAssertEqual(shared.answer,"3 — свидетель Эйлера–Якоби составности числа 9")
+        XCTAssertTrue(shared.lines.contains { $0.text == "НОД(9, 3) = 3" })
+        XCTAssertFalse(shared.lines.contains { $0.text.contains("_{J}") })
+        for (a,m) in [("2","561"),("-2","11"),("1","3"),("2","11")] {
+            let passed = try ExamAlgorithms.witness(a:a,modulus:m,check:{})
+            XCTAssertTrue(passed.answer.hasSuffix("свидетель Эйлера–Якоби простоты числа \(m)"))
+        }
+        let negative = try ExamAlgorithms.witness(a:"2",modulus:"11",check:{})
+        XCTAssertTrue(negative.lines.last?.text.contains("−1 ≡ 10 ≡ 2^{5}") == true)
         XCTAssertThrowsError(try ExamAlgorithms.witness(a:"3",modulus:"12",check:{}))
     }
 }
