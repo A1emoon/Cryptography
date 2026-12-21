@@ -129,8 +129,8 @@ struct CourseInputView: View {
             WatchValueField(title: "y · Координата точки A",key:"y",value:$i.y)
             WatchValueField(title: "p · Простой модуль",key:"p",value:$i.p)
         } else if kind == .eulerJacobi {
-            WatchValueField(title: "a · Основание",key:"a",value:$i.a)
-            WatchValueField(title: "m · Нечётный модуль",key:"m",value:$i.m)
+            WatchValueField(title: "a · Основание (2 ≤ a ≤ m − 2)",key:"a",value:$i.a)
+            WatchValueField(title: "m · Нечётное число больше 3",key:"m",value:$i.m)
         } else if kind == .inverse && i.polynomials {
             WatchValueField(title: "A(α) · коэффициенты", key: "polyA", value: $i.polyA)
             WatchValueField(title: "M(α) · модуль", key: "polyM", value: $i.polyM)

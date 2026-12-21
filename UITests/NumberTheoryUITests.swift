@@ -44,7 +44,10 @@ final class NumberTheoryUITests:XCTestCase {
         open(app,"eulerJacobi")
         let answer = find(app,"answer_eulerJacobi")
         XCTAssertTrue(answer.waitForExistence(timeout:12))
-        XCTAssertEqual(answer.label,"17 — свидетель Эйлера–Якоби составности числа 123")
+        XCTAssertEqual(answer.label,"17 является свидетелем составности.")
+        XCTAssertTrue(find(app,"examLine_1_part_2").exists)
+        XCTAssertFalse(find(app,"examLine_1_part_3").exists)
+        XCTAssertTrue(find(app,"examLine_2_part_0").exists)
         capture("КР 2 — Эйлер и Якоби")
     }
  @MainActor func testExamHomeAndBlankFirstCondition() throws {
@@ -100,11 +103,13 @@ final class NumberTheoryUITests:XCTestCase {
  @MainActor func testExamTriplingShowsSlopeFractions() {
   let app = XCUIApplication()
   open(app,"triplePoint")
-  let fraction = find(app,"examLine_4_part_5")
+  let fraction = find(app,"examLine_1_work_6")
   XCTAssertTrue(fraction.waitForExistence(timeout:8))
-  XCTAssertEqual(fraction.label,"303, делённое на 2")
-  XCTAssertEqual(find(app,"examLine_4_part_6").label,"Сравнимо по модулю 11")
-  scroll(app,"examLine_4_scroll")
+  XCTAssertEqual(fraction.label,"Вычисление: 303, делённое на 2")
+  XCTAssertEqual(find(app,"examLine_1_part_7").label,"Сравнимо по модулю 11")
+  XCTAssertTrue(find(app,"examSystem_row_0_part_0").exists)
+  XCTAssertTrue(find(app,"examSystem_row_1_part_0").exists)
+  scroll(app,"examLine_1_scroll")
   capture("КТ 2 — дробь в формуле углового коэффициента")
   XCTAssertEqual(find(app,"answer_triplePoint").label,"3A = (4, 2)")
  }

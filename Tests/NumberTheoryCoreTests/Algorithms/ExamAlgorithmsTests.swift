@@ -104,7 +104,8 @@ final class ExamAlgorithmsTests: XCTestCase {
                     [["40","20","40"],["0","−20","−34"]],
                     [["40","0","6"],["0","−20","−34"]]
                 ])
-                XCTAssertEqual(matrixLine.matrices.filter(\.implies).map(\.operation),["R_{1} ← 20R_{1}"])
+                XCTAssertEqual(matrixLine.matrices.map(\.operation),["", "P_{1,2}", "M_{2,1}(−17)", "M_{1}(20)", "M_{1,2}(1)"])
+                XCTAssertEqual(matrixLine.matrices.filter(\.implies).map(\.operation),["M_{1}(20)"])
                 XCTAssertEqual(lines[system+2],"40y_{1} ≡ 6\n−20y_{2} ≡ −34")
                 XCTAssertTrue(lines.contains { $0.contains("⇒ 20y_{1} ≡ 3") })
                 XCTAssertTrue(lines.contains("x + δ ≡ 5y_{1} ≡ 5 · 19 ≡ 37"))
@@ -119,33 +120,90 @@ final class ExamAlgorithmsTests: XCTestCase {
     func testTriplingIncludesVerticalTangentAndVerticalSecant() throws {
         let sample = try ExamAlgorithms.triple(a:"3",b:"5",x:"10",y:"1",p:"11",check:{})
         XCTAssertEqual(sample.answer,"3A = (4, 2)")
-        XCTAssertTrue(sample.lines.contains { $0.text == "2A = (0, 7)" })
-        XCTAssertTrue(sample.lines.contains { $0.text.contains("⟦303¦2⟧") })
-        XCTAssertTrue(sample.lines.contains { $0.text.contains("⟦6¦−10⟧") })
-        XCTAssertTrue(sample.lines.contains { $0.text.contains("81 = 4^{3}") && $0.text.contains("3A ∈ E") })
-        XCTAssertEqual(try ExamAlgorithms.triple(a:"1",b:"0",x:"0",y:"0",p:"5",check:{}).answer,"3A = (0, 0)")
-        XCTAssertEqual(try ExamAlgorithms.triple(a:"0",b:"1",x:"0",y:"1",p:"5",check:{}).answer,"3A = O")
+        let rows = sample.lines.map(\.text)
+        XCTAssertEqual(Array(rows.dropFirst()), [
+            "λ_{2A} ≡ ⟦3x_{A}^{2} + a¦2y_{A}⟧ = ⟦3 · 10^{2} + 3¦2 · 1⟧ = ⟦303¦2⟧ ≡ ⟦6¦2⟧ = 3",
+            "C_{2A} = y_{A} − λ_{2A} · x_{A} = 1 − 3 · 10 = −29 ≡ 4",
+            "x_{2A} ≡ λ_{2A}^{2} − 2x_{A}\ny_{2A} ≡ −(λ_{2A} · x_{2A} + C_{2A})",
+            "x_{2A} = 3^{2} − 2 · 10 = −11 ≡ 0",
+            "y_{2A} = −(3 · 0 + 4) = −4 ≡ 7",
+            "2A = (0, 7)",
+            "7^{2} = 49 ≡ 5 ⇒ 2A ∈ E",
+            "3A = 2A + A",
+            "λ_{A+B} ≡ ⟦y_{A} − y_{B}¦x_{A} − x_{B}⟧",
+            "C_{A+B} ≡ y_{A} − λ_{A+B} · x_{A}",
+            "x_{A+B} ≡ λ_{A+B}^{2} − x_{A} − x_{B}",
+            "λ_{3A} ≡ ⟦7 − 1¦0 − 10⟧ = ⟦6¦−10⟧ ≡ ⟦6¦1⟧ = 6",
+            "C_{3A} = 7 − 6 · 0 = 7",
+            "x_{3A} = 6^{2} − 0 − 10 = 26 ≡ 4",
+            "y_{3A} = −(6 · 4 + 7) = −31 ≡ 2",
+            "3A = (4, 2)",
+        ])
+        XCTAssertEqual(sample.lines[1].reductions, ["303"])
+        XCTAssertEqual(sample.lines[2].reductions, ["−29"])
+        XCTAssertEqual(sample.lines[4].reductions, ["−11"])
+        XCTAssertEqual(sample.lines[7].reductions, ["49"])
+        XCTAssertEqual(sample.lines[12].reductions, ["−10"])
+        XCTAssertEqual(sample.lines[15].reductions, ["−31"])
+        let table = try DoublingSolver.solve(a: sample.lines[1].reductions[0], b: "1", modulus: "11")
+        XCTAssertEqual(table.answer, Natural(6))
+        XCTAssertEqual(table.table?.multiplier, Natural(303))
+        XCTAssertTrue(sample.lines[3].isSystem)
+        XCTAssertEqual(sample.lines[3].modulus, 11)
+
+        let adjusted = try ExamAlgorithms.triple(a:"0",b:"2",x:"3",y:"2",p:"5",check:{})
+        XCTAssertTrue(adjusted.lines[1].text.hasSuffix("≡ ⟦2 + 2 · 5¦4⟧ = ⟦12¦4⟧ = 3"))
+        XCTAssertEqual(adjusted.lines[1].modulus,5)
+        XCTAssertEqual(adjusted.answer,"3A = O")
+
+        let verticalTangent = try ExamAlgorithms.triple(a:"1",b:"0",x:"0",y:"0",p:"5",check:{})
+        XCTAssertEqual(verticalTangent.answer,"3A = (0, 0)")
+        XCTAssertTrue(verticalTangent.lines.contains { $0.text == "3A = 2A + A = O + A = A" })
+        let verticalSecant = try ExamAlgorithms.triple(a:"0",b:"1",x:"0",y:"1",p:"5",check:{})
+        XCTAssertEqual(verticalSecant.answer,"3A = O")
+        XCTAssertTrue(verticalSecant.lines.contains { $0.text.contains("2A = −A ⇒ 3A = O") })
         XCTAssertThrowsError(try ExamAlgorithms.triple(a:"3",b:"5",x:"10",y:"2",p:"11",check:{}))
     }
 
     func testEulerJacobiWitnessAndLiar() throws {
-        let example = try ExamAlgorithms.witness(a:"17",modulus:"123",check:{})
-        XCTAssertEqual(example.answer,"17 — свидетель Эйлера–Якоби составности числа 123")
-        let symbol = try XCTUnwrap(example.lines.firstIndex { $0.text.hasPrefix("⟦17¦123⟧_{J} =") && $0.text.hasSuffix(" = 1") })
-        let power = try XCTUnwrap(example.lines.firstIndex { $0.text == "61 = 32 + 16 + 8 + 4 + 1" })
-        XCTAssertLessThan(symbol, power)
-        XCTAssertEqual(example.lines.last?.text,"⟦17¦123⟧_{J} = 1 ≢ 65 ≡ 17^{61}")
-        XCTAssertEqual(example.lines.last?.modulus,123)
-        let shared = try ExamAlgorithms.witness(a:"3",modulus:"9",check:{})
-        XCTAssertEqual(shared.answer,"3 — свидетель Эйлера–Якоби составности числа 9")
-        XCTAssertTrue(shared.lines.contains { $0.text == "НОД(9, 3) = 3" })
-        XCTAssertFalse(shared.lines.contains { $0.text.contains("_{J}") })
-        for (a,m) in [("2","561"),("-2","11"),("1","3"),("2","11")] {
-            let passed = try ExamAlgorithms.witness(a:a,modulus:m,check:{})
-            XCTAssertTrue(passed.answer.hasSuffix("свидетель Эйлера–Якоби простоты числа \(m)"))
+        let shared = try ExamAlgorithms.witness(a:"14",modulus:"63",check:{})
+        XCTAssertEqual(shared.answer,"14 является свидетелем составности.")
+        XCTAssertTrue(shared.lines.contains { $0.text == "НОД(63, 14) = 7" })
+        XCTAssertEqual(shared.lines[1].text, "⟦a¦m⟧_{J} ≡ a^{⟦m − 1¦2⟧}")
+        XCTAssertFalse(shared.lines.contains { $0.text.hasPrefix("14^{") })
+
+        for (a, m, residue) in [(5, 77, 4), (17, 123, 65)] {
+            let earlyPower = try ExamAlgorithms.witness(a:String(a),modulus:String(m),check:{})
+            XCTAssertEqual(earlyPower.answer,"\(a) является свидетелем составности.")
+            XCTAssertTrue(earlyPower.lines.contains { $0.text.hasPrefix("\(a)^{\((m-1)/2)} =") && $0.text.hasSuffix("≡ \(residue)") })
+            XCTAssertEqual(earlyPower.lines[2].text, "\(a)^{⟦\(m) − 1¦2⟧} = \(a)^{⟦\(m - 1)¦2⟧} = \(a)^{\((m - 1) / 2)}")
+            XCTAssertEqual(earlyPower.lines.dropLast().last?.text, "⟦\(a)¦\(m)⟧_{J} ∈ {−1, 0, 1}")
+            XCTAssertEqual(earlyPower.lines.last?.text, "\(residue) ≢ −1,   \(residue) ≢ 0,   \(residue) ≢ 1 ⇒ \(m) составное")
+            XCTAssertEqual(earlyPower.lines.last?.modulus, UInt64(m))
+            XCTAssertFalse(earlyPower.lines.contains { $0.text.hasPrefix("НОД(") })
+            XCTAssertFalse(earlyPower.lines.contains { $0.text.hasPrefix("⟦\(a)¦\(m)⟧_{J} =") })
         }
-        let negative = try ExamAlgorithms.witness(a:"2",modulus:"11",check:{})
-        XCTAssertTrue(negative.lines.last?.text.contains("−1 ≡ 10 ≡ 2^{5}") == true)
-        XCTAssertThrowsError(try ExamAlgorithms.witness(a:"3",modulus:"12",check:{}))
+
+        let mismatch = try ExamAlgorithms.witness(a:"88",modulus:"133",check:{})
+        XCTAssertEqual(mismatch.answer,"88 является свидетелем составности.")
+        let power = try XCTUnwrap(mismatch.lines.firstIndex { $0.text.hasPrefix("88^{66} =") && $0.text.hasSuffix("≡ 1") })
+        let symbol = try XCTUnwrap(mismatch.lines.firstIndex { $0.text.hasPrefix("⟦88¦133⟧_{J} =") && $0.text.hasSuffix(" = −1") })
+        XCTAssertLessThan(power, symbol)
+        XCTAssertEqual(mismatch.lines.last?.text,"⟦88¦133⟧_{J} = −1 ≡ 132 ≢ 1 ≡ 88^{66}")
+        XCTAssertEqual(mismatch.lines.last?.modulus,133)
+
+        let passed = try ExamAlgorithms.witness(a:"62",modulus:"231",check:{})
+        XCTAssertEqual(passed.answer,"62 является свидетелем простоты.")
+        XCTAssertEqual(passed.lines.last?.text,"⟦62¦231⟧_{J} = −1 ≡ 230 ≡ 62^{115}")
+    }
+
+    func testEulerJacobiRejectsInputsOutsideLectureRange() throws {
+        for (a,m) in [("2","3"),("3","12"),("1","11"),("10","11"),("11","11"),("-2","11"),("18446744073709551616","11")] {
+            XCTAssertThrowsError(try ExamAlgorithms.witness(a:a,modulus:m,check:{}), "a = \(a), m = \(m)")
+        }
+        let lower = try ExamAlgorithms.witness(a:"2",modulus:"5",check:{})
+        let upper = try ExamAlgorithms.witness(a:"3",modulus:"5",check:{})
+        XCTAssertTrue(lower.answer.contains("простоты"))
+        XCTAssertTrue(upper.answer.contains("простоты"))
     }
 }

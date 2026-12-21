@@ -21,6 +21,7 @@ indirect enum StudyWork {
     case symbol(LegendreTrace)
     case notation(String, [String])
     case product(String,String,String)
+    case reductions([String], modulus: String)
     case conversion(BinaryConversion)
     case factorization(FactorizationTrace)
     case equations(String,[String])
@@ -64,7 +65,7 @@ struct StudyWorkView:View {
         case .power:"Вспомогательное вычисление степени"
         case .symbol:"Вычисление символа"
         case .notation(let title,_):title
-        case .product:"Удвоение–сложение"
+        case .product, .reductions:"Удвоение–сложение"
         case .conversion:"Перевод в двоичную систему"
         case .factorization:"Разложение модуля"
         case .equations(let title,_):title
@@ -80,6 +81,10 @@ struct StudyWorkView:View {
             case .notation(_,let equations):
                 ForEach(equations.indices,id:\.self) { i in StudentFormulaView(atoms:[.rich(equations[i])]) }
             case .product(let a,let b,let m):StudyIntegerProduct(a:a,b:b,m:m)
+            case .reductions(let values, let modulus):
+                ForEach(values.indices, id: \.self) { index in
+                    StudyIntegerProduct(a: values[index], b: "1", m: modulus)
+                }
             case .conversion(let c):NotebookBinaryConversion(conversion:c)
             case .factorization(let f):
                 MathLine("\(f.number) = \(f.expression)")

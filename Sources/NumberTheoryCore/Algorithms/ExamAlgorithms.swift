@@ -10,6 +10,7 @@ struct ExamLine: Sendable {
     let text: String
     var modulus: UInt64? = nil
     var products: [RecordedProduct] = []
+    var reductions: [String] = []
     var reason: String = ""
     var isSystem = false
     var matrices: [ExamMatrix] = []
@@ -25,13 +26,16 @@ struct ExamSolution: Sendable {
     }
     private var writtenPowers: [PowerKey: UInt64] = [:]
 
-    mutating func write(_ text: String, mod: UInt64? = nil, work: [(UInt64, UInt64)] = [], reason: String = "") {
+    mutating func write(
+        _ text: String, mod: UInt64? = nil, work: [(UInt64, UInt64)] = [],
+        reductions: [String] = [], reason: String = ""
+    ) {
         let products = mod.map { modulus in
             work.enumerated().map { index, operands in
                 RecordedProduct(id: String(index), a: operands.0, b: operands.1, modulus: modulus)
             }
         } ?? []
-        lines.append(ExamLine(text: text, modulus: mod, products: products, reason: reason))
+        lines.append(ExamLine(text: text, modulus: mod, products: products, reductions: reductions, reason: reason))
     }
 
     mutating func writeSystem(_ equations: [String], mod: UInt64) {
@@ -464,53 +468,69 @@ enum ExamAlgorithms {
 
     static func witness(a raw: String, modulus: String, check: () throws -> Void) throws -> ExamSolution {
         let m = try Mod64.modulus(modulus)
-        guard m % 2 == 1 else { throw ExamInputError.message("Для теста Эйлера–Якоби нужен нечётный модуль m > 2.") }
-        let input = try Mod64.integer(raw,name:"a"), a = try Mod64.residue(input,m,check:check)
-        guard a != 0 else { throw ExamInputError.message("Возьмите основание, которое не равно 0 по модулю m.") }
+        guard m > 3, !m.isMultiple(of: 2) else {
+            throw ExamInputError.message("Для теста Эйлера–Якоби нужно нечётное число m > 3.")
+        }
+        let input = try Mod64.integer(raw, name: "a")
+        guard !input.isNegative, let a = UInt64(input.description), a >= 2, a <= m - 2 else {
+            throw ExamInputError.message("Основание a должно быть в диапазоне от 2 до \(m - 2).")
+        }
+
         var out = ExamSolution()
-        out.write("a = \(input), m = \(m)")
-        if input.description != String(a) { out.write("a ≡ \(a)",mod:m) }
-        let d = gcdTrace(m,a,&out)
-        if d > 1 {
+        out.answer = "\(a) является свидетелем составности."
+        out.write("a = \(a), m = \(m)")
+        let comparisonRule = "⟦a¦m⟧_{J} ≡ a^{⟦m − 1¦2⟧}"
+        out.write(comparisonRule, mod: m,
+                  reason: "Слева записан символ Якоби. По критерию Эйлера сравнение выполнено для простого m. По алгоритму сначала проверяем НОД(a, m). Если он больше 1, записываем делитель и заканчиваем. Если он равен 1, на основном листе сразу считаем степень, как в примере с пары.")
+
+        if Mod64.gcd(m, a) > 1 {
+            let d = gcdTrace(m, a, &out)
             out.write("1 < \(d) < \(m) ⇒ \(m) составное",
-                      reason:"Общий делитель исключает взаимную простоту. Сравнение с символом Якоби уже не требуется.")
-            out.answer = "\(a) — свидетель Эйлера–Якоби составности числа \(m)"
+                      reason: "НОД(a, m) — собственный делитель m. Проверка закончена.")
             return out
         }
-        out.write("⟦a¦m⟧_{J} ≡ a^{(m−1)/2} ?",mod:m,
-                  reason:"При НОД(a, m) = 1 проверяем сравнение Эйлера–Якоби для заданного основания. Символ −1 сравниваем с остатком m − 1.")
+
+        let exponent = (m - 1) / 2
+        out.write("\(a)^{⟦\(m) − 1¦2⟧} = \(a)^{⟦\(m - 1)¦2⟧} = \(a)^{\(exponent)}")
+        let result = try out.power(a, exponent, m, check: check)
+        if result != 1 && result != m - 1 {
+            out.write("⟦\(a)¦\(m)⟧_{J} ∈ {−1, 0, 1}")
+            out.write("\(result) ≢ −1,   \(result) ≢ 0,   \(result) ≢ 1 ⇒ \(m) составное",
+                      mod: m,
+                      reason: "Остаток степени не сравним по модулю m ни с одним из возможных значений символа Якоби. По критерию Эйлера для простого m такого расхождения быть не может.")
+            return out
+        }
+
         let trace = try LegendreSolver.solve(input,modulus:Natural(m),check:check)
         let symbol = "⟦\(input)¦\(m)⟧_{J}"
         var chain = symbol
         for stage in trace.stages.dropFirst() {
             if let terminal = stage.terminal {
-                chain += " = \(terminal)"
+                chain += terminal == -1 ? " = −1" : " = \(terminal)"
                 continue
             }
             guard let numerator = stage.numerator, let denominator = stage.denominator else { continue }
-            let term = (stage.sign == -1 ? "−" : "") + "⟦\(numerator)¦\(denominator)⟧_{J}"
             for identity in stage.identities { out.write(identity) }
+            let nextSymbol = "⟦\(numerator)¦\(denominator)⟧_{J}"
+            let sign = stage.sign == -1 ? "−" : ""
             if let derivation = stage.exponentDerivation, let exponent = stage.factorExponent {
-                let sign = stage.sign == -1 ? "−" : ""
-                let nextSymbol = "⟦\(numerator)¦\(denominator)⟧_{J}"
-                out.write("e_{J} = ⟦\(derivation.symbolicNumerator)¦\(derivation.denominator)⟧ = ⟦\(derivation.numeratorExpression)¦\(derivation.denominator)⟧ = \(exponent)",
-                          reason:derivation.rule)
+                out.write("⟦\(derivation.symbolicNumerator)¦\(derivation.denominator)⟧ = ⟦\(derivation.numeratorExpression)¦\(derivation.denominator)⟧ = \(exponent)",
+                          reason: derivation.rule)
                 chain += " = \(sign)(−1)^{\(exponent)} · \(nextSymbol)"
             } else {
-                chain += " = " + term
+                chain += " = " + sign + nextSymbol
             }
         }
         out.write(chain)
-        let e = (m-1)/2
-        out.write("e = ⟦m − 1¦2⟧ = ⟦\(m) − 1¦2⟧ = \(e)")
-        let result = try out.power(a,e,m,check:check)
-        let jacobi: UInt64 = trace.value == -1 ? m-1 : UInt64(trace.value)
+        let jacobi: UInt64 = trace.value == -1 ? m - 1 : 1
         let matches = result == jacobi
         let lhs = trace.value == -1 ? "\(symbol) = −1 ≡ \(jacobi)" : "\(symbol) = 1"
         let comparison = matches ? lhs : "\(lhs) ≢ \(result)"
-        out.write("\(comparison) ≡ \(a)^{\(e)}",mod:m,
-                  reason:matches ? "Для этого основания сравнение выполнено. Такой результат сам по себе не доказывает простоту числа." : "Нарушение сравнения для взаимно простого с модулем основания доказывает составность.")
-        out.answer = "\(a) — свидетель Эйлера–Якоби \(matches ? "простоты" : "составности") числа \(m)"
+        out.write("\(comparison) ≡ \(a)^{\(exponent)}", mod: m,
+                  reason: matches ? "Для этого основания сравнение выполнено. Один пройденный раунд допускает как простое, так и составное m." : "При простом m по критерию Эйлера обе части совпали бы.")
+        if matches {
+            out.answer = "\(a) является свидетелем простоты."
+        }
         return out
     }
 
@@ -524,72 +544,108 @@ enum ExamAlgorithms {
         let delta = add(mul(4%p,mul(mul(a,a),a)),mul(27%p,mul(b,b)))
         guard delta != 0 else { throw ExamInputError.message("Получилась вырожденная кривая: 4a³ + 27b² ≡ 0.") }
         guard mul(y,y) == add(add(mul(mul(x,x),x),mul(a,x)),b) else { throw ExamInputError.message("Точка не принадлежит заданной кривой.") }
-        var out = ExamSolution()
-        out.write("y^{2} ≡ x^{3} + \(a)x + \(b), A = (\(x), \(y))",mod:p)
-        out.write("4a^{3}+27b^{2} = 4 · \(a)^{3} + 27 · \(b)^{2} ≡ \(delta) ≢ 0",mod:p)
-        typealias Point = (x:UInt64,y:UInt64)
+        typealias Point = (x: UInt64, y: UInt64)
         func exact(_ value: UInt64) -> DecimalInteger { DecimalInteger(Natural(value)) }
-        func verify(_ point: Point, name: String, out: inout ExamSolution) {
-            let px = Natural(point.x), py = Natural(point.y)
-            let left = py * py, right = px * px * px + Natural(a) * px + Natural(b)
-            let residue = mul(point.y,point.y)
-            out.write("\(point.y)^{2} = \(point.y) · \(point.y) = \(left) ≡ \(residue) ≡ \(right) = \(point.x)^{3} + \(a) · \(point.x) + \(b) ⇒ \(name) ∈ E",
-                      mod:p,work:[(point.y,point.y)])
+
+        var out = ExamSolution()
+        out.write("A = (\(x), \(y)),   y^{2} ≡ x^{3} + \(a)x + \(b)", mod: p)
+        if y == 0 {
+            out.write("y_{A} ≡ 0 ⇒ −A = A ⇒ 2A = O", mod: p,
+                      reason: "Касательная вертикальна. Точка A совпадает со своей противоположной.")
+            out.write("3A = 2A + A = O + A = A")
+            out.answer = "3A = (\(x), \(y))"
+            return out
         }
-        verify((x,y),name:"A",out:&out)
-        func sum(_ lhs: Point, _ rhs: Point, lhsName: String, rhsName: String, name: String, out: inout ExamSolution) -> Point? {
-            let doubling = lhs == rhs
-            if lhs.x == rhs.x && add(lhs.y,rhs.y) == 0 {
-                let condition = doubling ? "y_{A} ≡ 0" : "x_{2A} ≡ x_{A},   y_{2A} ≡ −y_{A}"
-                out.write("\(condition) ⇒ \(name) = O",mod:p,
-                          reason:doubling ? "Касательная вертикальна. Точка совпадает со своей противоположной." : "Секущая вертикальна. Сумма противоположных точек равна O.")
-                return nil
+
+        // Use the short fraction chain when the reduced numerator divides exactly.
+        func slope(
+            _ name: String, prefix: String, numerator: DecimalInteger, denominator: DecimalInteger
+        ) throws -> (value: UInt64, line: String, reductions: [String]) {
+            let n = try Mod64.residue(numerator, p, check: check)
+            let d = try Mod64.residue(denominator, p, check: check)
+            guard let reciprocal = inverse(d, p) else { throw NumberTheoryError.invariant }
+            let value = mul(n, reciprocal)
+            let rawFraction = "⟦\(numerator)¦\(denominator)⟧"
+            let reducedFraction = "⟦\(n)¦\(d)⟧"
+            var line = "\(name) \(prefix) = \(rawFraction)"
+            if rawFraction != reducedFraction {
+                line += " ≡ \(reducedFraction)"
             }
-            let num = doubling ? add(mul(3,mul(lhs.x,lhs.x)),a) : sub(lhs.y,rhs.y,p)
-            let den = doubling ? add(lhs.y,lhs.y) : sub(lhs.x,rhs.x,p)
-            let numExpr = doubling ? "3 · \(lhs.x)^{2} + \(a)" : "\(lhs.y) − \(rhs.y)"
-            let denExpr = doubling ? "2 · \(lhs.y)" : "\(lhs.x) − \(rhs.x)"
-            let rawNum = doubling ? exact(3)*exact(lhs.x)*exact(lhs.x)+exact(a) : exact(lhs.y)-exact(rhs.y)
-            let rawDen = doubling ? exact(2)*exact(lhs.y) : exact(lhs.x)-exact(rhs.x)
-            let inv = inverse(den,p)!
-            let slope = mul(num,inv), c = sub(lhs.y,mul(slope,lhs.x),p)
-            let x2 = sub(sub(mul(slope,slope),lhs.x,p),rhs.x,p)
-            let y2 = neg(add(mul(slope,x2),c),p)
-            let formula = doubling ? "⟦3x_{A}^{2} + a¦2y_{A}⟧" : "⟦y_{2A} − y_{A}¦x_{2A} − x_{A}⟧"
-            out.write("λ_{\(name)} = \(formula) = ⟦\(numExpr)¦\(denExpr)⟧ = ⟦\(rawNum)¦\(rawDen)⟧ ≡ ⟦\(num)¦\(den)⟧" + (den == 1 ? " = \(slope)" : ""),mod:p)
-            if den != 1 {
-                var oldR = p, r = den
-                var oldCoefficient = DecimalInteger(.zero), coefficient = DecimalInteger(.one)
-                while r != 0 {
-                    let quotient = oldR/r
-                    out.write("\(oldR) = \(r) · \(quotient) + \(oldR%r)")
-                    (oldR,r) = (r,oldR%r)
-                    (oldCoefficient,coefficient) = (coefficient, oldCoefficient - DecimalInteger(Natural(quotient))*coefficient)
-                    out.write("\(oldR) ≡ (\(oldCoefficient)) · \(den)",mod:p)
-                }
-                out.write("\(den)^{−1} ≡ \(oldCoefficient) ≡ \(inv)",mod:p)
-                out.write("\(den) · \(inv) = \(Natural(den)*Natural(inv)) ≡ 1",mod:p,work:[(den,inv)])
-                out.write("λ_{\(name)} ≡ \(num) · \(den)^{−1} ≡ \(num) · \(inv) = \(Natural(num)*Natural(inv)) ≡ \(slope)",mod:p,work:[(num,inv)])
+            if n % d == 0 {
+                line += " = \(value)"
+            } else {
+                let divisible = Natural(value) * Natural(d)
+                let k = try (divisible - Natural(n)).divided(by: Natural(p), check: check).quotient
+                line += " ≡ ⟦\(n) + \(k) · \(p)¦\(d)⟧ = ⟦\(divisible)¦\(d)⟧ = \(value)"
             }
-            let rawC = exact(lhs.y) - exact(slope)*exact(lhs.x)
-            let rawX = exact(slope)*exact(slope) - exact(lhs.x) - exact(rhs.x)
-            let rawY = (exact(slope)*exact(x2) + exact(c)).negated
-            out.write("c_{\(name)} ≡ y_{\(lhsName)} − λ_{\(name)}x_{\(lhsName)} ≡ \(lhs.y) − \(slope) · \(lhs.x) = \(rawC) ≡ \(c)",mod:p,work:[(slope,lhs.x)])
-            let subtract = doubling ? "2x_{A}" : "x_{\(lhsName)} − x_{\(rhsName)}"
-            out.write("x_{\(name)} ≡ λ_{\(name)}^{2} − \(subtract) ≡ \(slope) · \(slope) − \(lhs.x) − \(rhs.x) = \(rawX) ≡ \(x2)",mod:p,work:[(slope,slope)])
-            out.write("y_{\(name)} ≡ −(λ_{\(name)}x_{\(name)} + c_{\(name)}) ≡ −(\(slope) · \(x2) + \(c)) = \(rawY) ≡ \(y2)",mod:p,work:[(slope,x2)])
-            out.write("\(name) = (\(x2), \(y2))")
-            verify((x2,y2),name:name,out:&out)
-            return (x2,y2)
+            var reductions: [String] = []
+            if numerator != exact(n) { reductions.append(numerator.description) }
+            if denominator != exact(d) { reductions.append(denominator.description) }
+            return (value, line, reductions)
         }
-        let point: Point = (x,y)
-        out.write("2A = A + A")
-        if let doubled = sum(point,point,lhsName:"A",rhsName:"A",name:"2A",out:&out) {
-            out.write("3A = 2A + A")
-            if let result = sum(doubled,point,lhsName:"2A",rhsName:"A",name:"3A",out:&out) {
-                out.answer = "3A = (\(result.x), \(result.y))"
-            } else { out.answer = "3A = O" }
-        } else { out.write("3A = O + A = A"); out.answer = "3A = (\(x), \(y))" }
+
+        func writeConstant(_ name: String, at point: Point, lambda: UInt64, formula: String = "") -> UInt64 {
+            let constant = sub(point.y, mul(lambda, point.x), p)
+            let value = exact(point.y) - exact(lambda) * exact(point.x)
+            let reduction = value == exact(constant) ? "" : " ≡ \(constant)"
+            out.write("C_{\(name)} = \(formula)\(point.y) − \(lambda) · \(point.x) = \(value)\(reduction)",
+                      mod: p, work: [(lambda, point.x)], reductions: reduction.isEmpty ? [] : [value.description])
+            return constant
+        }
+
+        func writeCoordinates(_ name: String, lambda: UInt64, constant: UInt64, xTerms: String, subtractions: [UInt64]) -> Point {
+            let square = Natural(lambda) * Natural(lambda)
+            let newX = subtractions.reduce(mul(lambda, lambda)) { sub($0, $1, p) }
+            let rawX = subtractions.reduce(DecimalInteger(square)) { $0 - exact($1) }
+            let newY = neg(add(mul(lambda, newX), constant), p)
+            let rawY = (exact(lambda) * exact(newX) + exact(constant)).negated
+            let xReduction = rawX == exact(newX) ? "" : " ≡ \(newX)"
+            let yReduction = rawY == exact(newY) ? "" : " ≡ \(newY)"
+            out.write("x_{\(name)} = \(lambda)^{2} − \(xTerms) = \(rawX)\(xReduction)", mod: p,
+                      reductions: xReduction.isEmpty ? [] : [rawX.description])
+            out.write("y_{\(name)} = −(\(lambda) · \(newX) + \(constant)) = \(rawY)\(yReduction)",
+                      mod: p, work: [(lambda, newX)], reductions: yReduction.isEmpty ? [] : [rawY.description])
+            return (newX, newY)
+        }
+
+        let tangent = try slope("λ_{2A}", prefix: "≡ ⟦3x_{A}^{2} + a¦2y_{A}⟧ = ⟦3 · \(x)^{2} + \(a)¦2 · \(y)⟧",
+                                numerator: exact(3) * exact(x) * exact(x) + exact(a), denominator: exact(2) * exact(y))
+        out.write(tangent.line, mod: p, reductions: tangent.reductions)
+        let tangentConstant = writeConstant("2A", at: (x, y), lambda: tangent.value, formula: "y_{A} − λ_{2A} · x_{A} = ")
+        out.writeSystem([
+            "x_{2A} ≡ λ_{2A}^{2} − 2x_{A}",
+            "y_{2A} ≡ −(λ_{2A} · x_{2A} + C_{2A})",
+        ], mod: p)
+        let doubled = writeCoordinates("2A", lambda: tangent.value, constant: tangentConstant,
+                                       xTerms: "2 · \(x)", subtractions: [x, x])
+        out.write("2A = (\(doubled.x), \(doubled.y))")
+        let doubleX = Natural(doubled.x), doubleY = Natural(doubled.y)
+        let left = doubleY * doubleY, right = doubleX * doubleX * doubleX + Natural(a) * doubleX + Natural(b)
+        let ySquare = mul(doubled.y, doubled.y)
+        let checkPrefix = "\(doubled.y)^{2} = \(left)" + (left == Natural(ySquare) ? "" : " ≡ \(ySquare)")
+        out.write(checkPrefix + (right == Natural(ySquare) ? "" : " ≡ \(right)") + " ⇒ 2A ∈ E", mod: p,
+                  reductions: [left, right].filter { $0 != Natural(ySquare) }.map(\.description))
+
+        out.write("3A = 2A + A")
+        if doubled.x == x {
+            out.write("x_{2A} ≡ x_{A},   y_{2A} ≡ −y_{A} ⇒ 2A = −A ⇒ 3A = O", mod: p,
+                      reason: "Точки имеют одну абсциссу. Если бы 2A = A, то A была бы точкой O, поэтому 2A = −A.")
+            out.answer = "3A = O"
+            return out
+        }
+
+        out.write("λ_{A+B} ≡ ⟦y_{A} − y_{B}¦x_{A} − x_{B}⟧", mod: p,
+                  reason: "В общей формуле B = 2A. При подстановке меняем порядок вычитания в числителе и знаменателе одновременно.")
+        out.write("C_{A+B} ≡ y_{A} − λ_{A+B} · x_{A}", mod: p)
+        out.write("x_{A+B} ≡ λ_{A+B}^{2} − x_{A} − x_{B}", mod: p)
+        let secant = try slope("λ_{3A}", prefix: "≡ ⟦\(doubled.y) − \(y)¦\(doubled.x) − \(x)⟧",
+                               numerator: exact(doubled.y) - exact(y), denominator: exact(doubled.x) - exact(x))
+        out.write(secant.line, mod: p, reductions: secant.reductions)
+        let secantConstant = writeConstant("3A", at: doubled, lambda: secant.value)
+        let result = writeCoordinates("3A", lambda: secant.value, constant: secantConstant,
+                                      xTerms: "\(doubled.x) − \(x)", subtractions: [doubled.x, x])
+        out.write("3A = (\(result.x), \(result.y))")
+        out.answer = "3A = (\(result.x), \(result.y))"
         return out
     }
 }
@@ -728,15 +784,15 @@ extension ExamAlgorithms {
                 guard let pivot = (column..<rows.count).first(where:{rows[$0][column]%f.prime != 0}) else { throw NumberTheoryError.invariant }
                 if pivot != column {
                     rows.swapAt(column,pivot)
-                    out.write("R_{\(column+1)} ↔ R_{\(pivot+1)}")
+                    out.write("P_{\(column+1),\(pivot+1)}")
                 }
                 let unit = inverse(rows[column][column],local)!
                 rows[column] = rows[column].map{Mod64.multiply($0,unit,local)}
-                if unit != 1 { out.write("R_{\(column+1)} ← \(unit)R_{\(column+1)}") }
+                if unit != 1 { out.write("M_{\(column+1)}(\(unit))") }
                 for j in rows.indices where j != column && rows[j][column] != 0 {
                     let c = rows[j][column]
                     rows[j] = zip(rows[j],rows[column]).map{sub($0.0,Mod64.multiply(c,$0.1,local),local)}
-                    out.write("R_{\(j+1)} ← R_{\(j+1)} − \(c)R_{\(column+1)}")
+                    out.write("M_{\(j+1),\(column+1)}(−\(c))")
                 }
                 if pivot != column || unit != 1 || rows != previousRows {
                     out.writeMatrices([ExamMatrix(rows:rows.map { $0.map(String.init) })],mod:local)
@@ -822,19 +878,19 @@ extension ExamAlgorithms {
             let k = u/c1
             let eliminated = ["0", "−\(v+k)", "−\(k*e)"]
             let scaled = [String(coefficient), String(v+k), String((v+k)*e)]
-            matrices.append(ExamMatrix(rows:[bottom,top],operation:"R_{1} ↔ R_{2}"))
-            matrices.append(ExamMatrix(rows:[bottom,eliminated],operation:"R_{2} ← R_{2} − \(k)R_{1}"))
-            matrices.append(ExamMatrix(rows:[scaled,eliminated],operation:"R_{1} ← \(v+k)R_{1}",
+            matrices.append(ExamMatrix(rows:[bottom,top],operation:"P_{1,2}"))
+            matrices.append(ExamMatrix(rows:[bottom,eliminated],operation:"M_{2,1}(−\(k))"))
+            matrices.append(ExamMatrix(rows:[scaled,eliminated],operation:"M_{1}(\(v+k))",
                                        implies:Mod64.gcd(v+k,order) != 1))
             matrices.append(ExamMatrix(rows:[[String(coefficient),"0",String(rhs)],eliminated],
-                                       operation:"R_{1} ← R_{1} + R_{2}"))
+                                       operation:"M_{1,2}(1)"))
             out.writeMatrices(matrices,mod:order)
             out.writeSystem(["\(coefficient)y_{1} ≡ \(rhs)", "−\(v+k)y_{2} ≡ −\(k*e)"],mod:order)
         } else {
-            let first = c2 == 1 ? "R_{1}" : "\(c2)R_{1}"
-            let second = v == 1 ? "R_{2}" : "\(v)R_{2}"
+            let addition = "M_{1,2}(\(v))"
+            let operation = c2 == 1 ? addition : "M_{1}(\(c2)), \(addition)"
             matrices.append(ExamMatrix(rows:[[String(coefficient),"0",String(rhs)],bottom],
-                                       operation:"R_{1} ← \(first) + \(second)",implies:Mod64.gcd(c2,order) != 1))
+                                       operation:operation,implies:Mod64.gcd(c2,order) != 1))
             out.writeMatrices(matrices,mod:order)
         }
         out.write("\(coefficient)y_{1} ≡ \(rhs)",mod:order)

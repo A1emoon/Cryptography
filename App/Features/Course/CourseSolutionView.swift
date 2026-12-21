@@ -239,10 +239,25 @@ private struct ExamWrittenSolution: View {
 
     private func writtenLine(_ line: ExamLine, index: Int) -> some View {
         let atoms = atoms(for:line)
-        let works = line.products.reduce(into: [Int: StudyWork]()) { links, product in
+        var works = line.products.reduce(into: [Int: StudyWork]()) { links, product in
             let expression = "\(product.a) · \(product.b)"
             if let position = atoms.indices.first(where:{ links[$0] == nil && atoms[$0].spoken == expression }) {
                 links[position] = .product(String(product.a),String(product.b),String(product.modulus))
+            }
+        }
+        if let modulus = line.modulus {
+            var pending = Set(line.reductions)
+            for (position, atom) in atoms.enumerated() where works[position] == nil && !pending.isEmpty {
+                let values: [String]
+                if case .fraction(let numerator, let denominator) = atom {
+                    values = [numerator, denominator]
+                } else {
+                    values = [atom.spoken]
+                }
+                let targets = values.filter { pending.remove($0) != nil }
+                if !targets.isEmpty {
+                    works[position] = .reductions(targets, modulus: String(modulus))
+                }
             }
         }
         return Group {
@@ -262,6 +277,7 @@ private struct ExamWrittenSolution: View {
             case .congruence(let m,let unequal): ReferenceAtom(kind:"congruence",a:m,b:unequal ? "≢" : "≡",c:"")
             case .fraction(let a,let b): ReferenceAtom(kind:"fraction",a:a,b:b,c:"")
             case .symbol(let a,let b): ReferenceAtom(kind:"symbol",a:a,b:b,c:"")
+            case .fractionPower(let base, let a, let b): ReferenceAtom(kind:"fractionPower",a:base,b:a,c:b)
             default: ReferenceAtom(kind:"text",a:atom.spoken,b:"",c:"")
             }
         }
@@ -275,20 +291,34 @@ private struct ExamWrittenSolution: View {
             if !text.isEmpty { atoms.append(.rich(text)) }
             fragment = ""
         }
-        let expressions = line.products.map{"\($0.a) · \($0.b)"}
+        let expressions = line.products.map{"\($0.a) · \($0.b)"} + line.reductions
+        // A fraction inside a power is written as base^{⟦numerator¦denominator⟧}.
+        func fractionPowerBase() -> String? {
+            guard fragment.hasSuffix("^{") else { return nil }
+            let prefix = fragment.dropLast(2)
+            let base = prefix.reversed().prefix { $0.isNumber || $0.isLetter }.reversed()
+            guard !base.isEmpty else { return nil }
+            fragment = String(prefix.dropLast(base.count))
+            return String(base)
+        }
         var index = line.text.startIndex
         while index < line.text.endIndex {
             let char = line.text[index]
             if char == "⟦", let closing = line.text[index...].firstIndex(of:"⟧") {
                 let contents = line.text[line.text.index(after:index)..<closing].split(separator:"¦",maxSplits:1)
                 if contents.count == 2 {
-                    flush()
                     index = line.text.index(after:closing)
+                    if index < line.text.endIndex, line.text[index] == "}", let base = fractionPowerBase() {
+                        flush()
+                        atoms.append(.fractionPower(base,String(contents[0]),String(contents[1])))
+                        index = line.text.index(after:index)
+                        continue
+                    }
+                    flush()
                     let jacobi = line.text[index...].hasPrefix("_{J}")
                     atoms.append(jacobi ? .symbol(String(contents[0]),String(contents[1])) : .fraction(String(contents[0]),String(contents[1])))
                     if jacobi {
-                        atoms.append(.rich("_{J}"))
-                        index = line.text.index(index,offsetBy:"_{J}".count)
+                        index = line.text.index(index, offsetBy: "_{J}".count)
                     }
                     continue
                 }
